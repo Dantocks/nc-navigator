@@ -13,8 +13,6 @@ The two modules have a different focus:
 - **Night City · Interactive Map** is a whole living city: ready-made map and locations, random encounters, fixer gigs, shops and Night Markets, the Agent phone, terminals and much more.
 - **NC Navigator** is deliberately much smaller. It concentrates on the essentials for working with the map of Night City at the table: finding places and districts, marking them together, planning routes, and opening your own journals and battlemaps from the map.
 
-If you want the full experience out of the box, have a look at Verlierboy's module. If you just want a lean map for your own places and notes, NC Navigator may be the right fit.
-
 ## ⚠️ You bring the map
 This module brings the **tools**, not the content. It contains **no map image, no locations, names or texts**. The 25 districts are there as zones with a letter and a colour. Before you can use it:
 1. **Choose a map image** – open the window and click **Load Map**, or use Module Settings → *Map image*. It should be the map of the *Night City Atlas* (any resolution): the district zones are made for it. Another map works only if it shows the same section with the same proportions – otherwise the zones are in the wrong places.
