@@ -12,6 +12,7 @@ nc-navigator_*
 *.jpeg
 *.avif
 *.gif
+!docs/*.webp
 
 # internal notes
 CLAUDE.md
