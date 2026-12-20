@@ -1,0 +1,18 @@
+# Release zips
+dist/
+*.zip
+
+# Saved POI files and maps: they contain map and texts and must never get into this repo
+nc-navigator_*
+*_POIs_*.json
+*_Map_*.json
+*.webp
+*.png
+*.jpg
+*.jpeg
+*.avif
+*.gif
+
+# internal notes
+CLAUDE.md
+.claude/

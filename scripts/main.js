@@ -1,0 +1,1820 @@
+// NC Navigator – Foundry VTT V13
+// Interactive city map on the GM's OWN map image: own places by category, player markers, routes with
+// travel times and "Show to Players". Opens from the Token Controls. Ships without map image and locations.
+import {CATEGORIES as DEFAULT_CATEGORIES} from "./data.js";
+import {Dialog} from "./dialog.js";
+import {cleanData, categoriesOf, savePois, loadPois, deletePoi, removePois, changeCategories, changeDistrict, clearDistrict, districtsOf, saveMap, loadMap, saveStreetMap, loadStreetMap, removeMap} from "./files.js";
+
+const MOD = "nc-navigator";
+const VERSION = "0.2.1";
+// the map in map units: always 4000 wide, the height follows the proportions of the GM's image (see setMapSize)
+const IMG = {w: 4000, h: 3000};
+// numbered places, categories and the names of the districts come from a POI file or the GM (world setting "data")
+let PLACES = [], DISTRICTS = {}, DISTRICT_PATHS = {}, CATEGORIES = DEFAULT_CATEGORIES;
+const hasDistricts = () => Object.keys(DISTRICTS).length > 0;
+function readData() {
+  const d = cleanData(game.settings.get(MOD, "data"));
+  PLACES = d.places; ({districts: DISTRICTS, districtPaths: DISTRICT_PATHS} = districtsOf(d)); CATEGORIES = categoriesOf(d);
+  districtShapes = null;
+}
+const districtSVG = () => Object.entries(DISTRICT_PATHS).map(([k, d]) => `<path data-d="${k}" style="--dc:${DISTRICTS[k].color}" d="${d}" data-w="3"/>`).join("");
+const HIT = {w: 30, h: 32};          // size of a location box on the image (map px)
+const SPEEDS = [                      // km/h in city traffic
+  {key: "foot", label: "On foot", icon: "fa-person-walking", kmh: 5},
+  {key: "bike", label: "Motorcycle", icon: "fa-motorcycle", kmh: 40},
+  {key: "car", label: "Car", icon: "fa-car-side", kmh: 30},
+  {key: "av", label: "AV (direct)", icon: "fa-plane", kmh: 250, direct: true},
+];
+const ICONS = ["location-dot", "star", "skull", "house", "shop", "flag", "crosshairs", "user-secret", "briefcase", "martini-glass", "kit-medical", "gun"];
+const CAT_ICONS = [...new Set([...Object.values(DEFAULT_CATEGORIES).map(c => c.icon), ...ICONS, "circle", "car", "plane", "ship", "train", "wrench", "microchip", "users", "church", "school", "industry", "tree"])];
+const iconSelect = (list, current) => `<select name="icon">${(list.includes(current) ? list : [current, ...list]).map(i => `<option value="${esc(i)}"${i === current ? " selected" : ""}>${esc(i)}</option>`).join("")}</select>`;
+let mapReady = false;                 // map image AND street map are loaded: only then the district zones react
+
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const isGM = () => !!game.user?.isGM;
+/** the GM's map image and (optional) street map from the module settings – "" if none is chosen */
+const mapSrc = () => { try { return String(game.settings.get(MOD, "mapImage") || "").trim(); } catch { return ""; } };
+const maskSrc = () => { try { return String(game.settings.get(MOD, "streetMask") || "").trim(); } catch { return ""; } };
+/** a small button that empties a field of a dialog */
+const clearButton = n => `<button type="button" class="nca-clear" data-clear="${n}" title="Delete this text"><i class="fas fa-eraser"></i></button>`;
+const clearButtons = html => (html[0] ?? html).querySelectorAll("[data-clear]").forEach(b => b.addEventListener("click", ev => {
+  ev.preventDefault(); const f = b.closest("form").elements[b.dataset.clear]; f.value = ""; f.focus();
+}));
+const notify = (msg, type = "info") => ui.notifications?.[type]?.(msg);
+
+// ------------------------------------------------------------------ data
+function custom() {
+  const c = game.settings.get(MOD, "custom") ?? {};
+  return {places: Array.isArray(c.places) ? c.places : [], edits: c.edits && typeof c.edits === "object" ? c.edits : {}};
+}
+async function saveCustom(c) {
+  if (!isGM()) return;
+  await game.settings.set(MOD, "custom", {places: c.places, edits: c.edits});
+}
+/** all places (built-in with the GM's edits + own places); players do not get hidden ones */
+function allPlaces({withHidden = isGM()} = {}) {
+  const c = custom();
+  const list = PLACES.map(p => ({...p, id: p.code, builtin: true, notes: "", hidden: false, ...(c.edits[p.code] ?? {})}))
+    .concat(c.places.map(p => ({...p, builtin: false, district: p.district ?? "", cats: p.cats ?? []})))
+    .map(p => ({...p, rawName: p.name ?? "", name: p.name || "Unnamed place"}));   // the GM may delete the name
+  return withHidden ? list : list.filter(p => !p.hidden);
+}
+const placeById = id => allPlaces().find(p => p.id === id);
+const districtName = d => DISTRICTS[d] ? DISTRICTS[d].name || `District ${d}` : "";
+const catsOf = p => (p.cats ?? []).filter(c => CATEGORIES[c]);
+const catIcon = c => `<i class="fas fa-${esc(CATEGORIES[c]?.icon ?? "circle")}"></i>`;
+// district areas: hit test with Path2D in map pixels
+let districtCtx = null, districtShapes = null;
+function districtAt(x, y) {
+  if (!districtShapes) {
+    districtCtx = document.createElement("canvas").getContext("2d");
+    districtShapes = Object.entries(DISTRICT_PATHS).map(([k, d]) => [k, new Path2D(d)]);
+  }
+  const px = x * IMG.w, py = y * IMG.h;
+  for (const [k, p] of districtShapes) if (districtCtx.isPointInPath(p, px, py, "evenodd")) return k;
+  return null;
+}
+const zoneAt = (x, y) => mapReady ? districtAt(x, y) : null;   // for the mouse
+// shared district marks: every user marks districts in their own user flag – everybody sees them live
+const marksOf = u => (Array.isArray(u?.getFlag?.(MOD, "marks")) ? u.getFlag(MOD, "marks") : []).filter(k => DISTRICTS[k]);
+const userColor = u => u?.color?.css ?? (typeof u?.color === "string" ? u.color : u?.color?.toString?.()) ?? "#888";
+/** district → users who marked it, in the order of the users list */
+function allMarks() {
+  const out = {};
+  for (const u of game.users) for (const k of marksOf(u)) (out[k] ??= []).push(u);
+  return out;
+}
+// shared POI marks (a click on a POI): user flag "pmarks" – like the district marks
+const pmarksOf = u => Array.isArray(u?.getFlag?.(MOD, "pmarks")) ? u.getFlag(MOD, "pmarks") : [];
+function allPMarks() {
+  const out = {};
+  for (const u of game.users) for (const id of pmarksOf(u)) (out[id] ??= []).push(u);
+  return out;
+}
+async function togglePMark(id) {
+  const mine = pmarksOf(game.user);
+  await game.user.setFlag(MOD, "pmarks", mine.includes(id) ? mine.filter(x => x !== id) : [...mine, id]);
+}
+async function toggleMark(k) {
+  const mine = marksOf(game.user);
+  await game.user.setFlag(MOD, "marks", mine.includes(k) ? mine.filter(x => x !== k) : [...mine, k]);
+}
+/** remove a mark for EVERYBODY: a district's marks of all users, or all pins on a place.
+ *  Only the GM may change other users' data – players send the request to the active GM. */
+async function unmarkAll(kind, id) {
+  if (!isGM()) {
+    if (kind === "district" && marksOf(game.user).includes(id)) await toggleMark(id);
+    if (kind === "pmark" && pmarksOf(game.user).includes(id)) await togglePMark(id);
+    if (kind === "place") for (const p of pointsOf(game.user)) if (p.type === "pin" && pinPlace(p)?.id === id) await removePoint(p.id);
+    if (kind === "dpin") for (const p of pointsOf(game.user)) if (pinDistrict(p) === id) await removePoint(p.id);
+    const others = kind === "district" ? game.users.some(u => u.id !== game.user.id && marksOf(u).includes(id))
+      : kind === "pmark" ? game.users.some(u => u.id !== game.user.id && pmarksOf(u).includes(id))
+      : kind === "dpin" ? game.users.some(u => u.id !== game.user.id && pointsOf(u).some(p => pinDistrict(p) === id))
+      : game.users.some(u => u.id !== game.user.id && pointsOf(u).some(p => p.type === "pin" && pinPlace(p)?.id === id));
+    if (others) {
+      if (!game.users.some(u => u.isGM && u.active)) return notify("The marks of the other players can only be removed while a GM is online.", "warn");
+      game.socket.emit(`module.${MOD}`, {action: "unmark", kind, id});
+    }
+    return;
+  }
+  for (const u of game.users) {
+    if (kind === "district") {
+      const m = marksOf(u);
+      if (m.includes(id)) await u.setFlag(MOD, "marks", m.filter(x => x !== id));
+    } else if (kind === "pmark") {
+      const m = pmarksOf(u);
+      if (m.includes(id)) await u.setFlag(MOD, "pmarks", m.filter(x => x !== id));
+    } else {
+      const list = pointsOf(u), keep = list.filter(p => kind === "dpin" ? pinDistrict(p) !== id : !(p.type === "pin" && pinPlace(p)?.id === id));
+      if (keep.length !== list.length) await u.setFlag(MOD, "points", keep);
+    }
+  }
+}
+// ---------- journals: every district and every place can link its own journal (entry or page) ----------
+const journalLinks = () => { const j = game.settings.get(MOD, "journals"); return j && typeof j === "object" ? j : {}; };
+const journalOf = key => journalLinks()[key] ?? null;
+const journalDoc = key => { const u = journalOf(key); return u ? (globalThis.fromUuidSync?.(u) ?? null) : null; };
+const journalLabel = doc => !doc ? "" : doc.documentName === "JournalEntryPage" ? `${doc.parent?.name} › ${doc.name}` : doc.name;
+async function setJournal(key, uuid) {
+  if (!isGM()) return;
+  const j = {...journalLinks()};
+  if (uuid) j[key] = uuid; else delete j[key];
+  await game.settings.set(MOD, "journals", j);
+}
+/** left-click: open the linked journal (a page opens on that page) */
+async function openJournal(key, what) {
+  const uuid = journalOf(key);
+  if (!uuid) return notify(`No journal linked to ${what}${isGM() ? " – right-click the Journal button to link one." : "."}`, "warn");
+  const doc = await fromUuid(uuid);
+  if (!doc) return notify(`The journal linked to ${what} was not found${isGM() ? " – right-click the Journal button to link another one." : "."}`, "warn");
+  const isPage = doc.documentName === "JournalEntryPage", entry = isPage ? doc.parent : doc;
+  const level = CONST.DOCUMENT_OWNERSHIP_LEVELS?.OBSERVER ?? 2;
+  if (!doc.testUserPermission(game.user, level) && !entry?.testUserPermission(game.user, level))
+    return notify("You may not view this journal – the GM must give players Observer permission.", "warn");
+  entry.sheet.render(true, isPage ? {pageId: doc.id} : {});
+}
+/** right-click (GM): link a journal or one of its pages – from the list or by dropping it from the sidebar */
+function chooseJournal(key, what) {
+  if (!isGM()) return;
+  const current = journalOf(key);
+  const folderPath = f => f ? [folderPath(f.folder), f.name].filter(Boolean).join(" › ") : "";
+  const entries = [...game.journal].sort((a, b) => a.name.localeCompare(b.name));
+  const options = entries.map(e => {
+    const where = folderPath(e.folder);
+    const pages = [...e.pages].sort((a, b) => a.sort - b.sort)
+      .map(p => `<option value="${esc(p.uuid)}"${p.uuid === current ? " selected" : ""}>\u00a0\u00a0\u00a0› ${esc(p.name)}</option>`).join("");
+    return `<option value="${esc(e.uuid)}"${e.uuid === current ? " selected" : ""} style="font-weight:bold">${esc(e.name)}${where ? ` (${esc(where)})` : ""}</option>${pages}`;
+  }).join("");
+  const content = `<form class="nca-journal-pick">
+    <p class="notes" style="margin:0 0 6px">Journal for <b>${esc(what)}</b>: choose a journal or one of its pages – or drop one from the sidebar here.</p>
+    <input type="text" name="search" placeholder="Search …" style="margin-bottom:4px">
+    <select name="journal" size="14" style="width:100%;height:auto">${options}</select>
+    <p class="notes" style="margin:6px 0 0">Linked now: <b data-current>${esc(journalLabel(journalDoc(key)) || "—")}</b></p>
+  </form>`;
+  new Dialog({
+    title: `Journal: ${what}`,
+    content,
+    buttons: {
+      link: {icon: '<i class="fas fa-link"></i>', label: "Link", callback: html => {
+        const uuid = (html[0] ?? html).querySelector("[name=journal]").value;
+        if (uuid) setJournal(key, uuid);
+      }},
+      unlink: {icon: '<i class="fas fa-link-slash"></i>', label: "Unlink", callback: () => setJournal(key, null)},
+      cancel: {icon: '<i class="fas fa-times"></i>', label: "Cancel"},
+    },
+    default: "link",
+    render: html => {
+      const root = html[0] ?? html, select = root.querySelector("[name=journal]");
+      const all = [...select.options].map(o => ({o, text: o.textContent.toLowerCase(), entry: o.value.split(".").slice(0, 2).join(".")}));
+      root.querySelector("[name=search]").addEventListener("input", ev => {
+        const q = ev.target.value.trim().toLowerCase();
+        const hit = new Set(all.filter(x => !q || x.text.includes(q)).map(x => x.o.value));
+        const entriesShown = new Set(all.filter(x => hit.has(x.o.value)).map(x => x.entry));
+        for (const x of all) x.o.hidden = !(hit.has(x.o.value) || hit.has(x.entry) || (x.o.value === x.entry && entriesShown.has(x.entry)));
+      });
+      select.addEventListener("dblclick", () => root.closest(".app")?.querySelector(".dialog-button.link")?.click());
+      root.addEventListener("dragover", ev => ev.preventDefault());
+      root.addEventListener("drop", ev => {
+        ev.preventDefault();
+        let data; try { data = JSON.parse(ev.dataTransfer?.getData("text/plain") ?? ""); } catch { return; }
+        if (!["JournalEntry", "JournalEntryPage"].includes(data?.type) || !data.uuid) return notify("Drop a journal or a journal page here.", "warn");
+        if (![...select.options].some(o => o.value === data.uuid)) return notify("That journal is not in this world (compendium journals cannot be linked).", "warn");
+        select.value = data.uuid;
+        root.querySelector("[data-current]").textContent = select.selectedOptions[0]?.textContent?.trim() ?? "";
+      });
+      select.selectedOptions[0]?.scrollIntoView({block: "center"});
+    },
+  }, {width: 460}).render(true);
+}
+/** the Journal button of a card */
+function journalButton(key, what) {
+  const doc = journalDoc(key), linked = !!journalOf(key);
+  if (!linked && !isGM()) return `<button type="button" class="nca-journal" disabled title="No journal linked"><i class="fas fa-book"></i> Journal</button>`;
+  const title = linked ? `Open the journal${doc ? ` "${journalLabel(doc)}"` : ""}` : "No journal linked yet";
+  return `<button type="button" class="nca-journal ${linked ? "is-linked" : "is-empty"}" data-journal="${esc(key)}" data-what="${esc(what)}"
+    title="${esc(title + (isGM() ? " – right-click: link a journal" : ""))}"><i class="fas fa-book${linked ? "-open" : ""}"></i> Journal</button>`;
+}
+// ---------- position markers: every user has "I am here", "We are here" and any number of arrows, in the user colour ----------
+const POINT_TYPES = {
+  me: {label: "I am here", icon: "fa-street-view", single: true, deflt: u => u.name},
+  we: {label: "We are here", icon: "fa-people-group", single: true, deflt: u => `${u.name}'s crew`},
+  pin: {label: "Marked location", icon: "fa-thumbtack", single: false, deflt: () => "Marked location"},
+};
+const pointsOf = u => (Array.isArray(u?.getFlag?.(MOD, "points")) ? u.getFlag(MOD, "points") : []).filter(p => POINT_TYPES[p?.type]);
+/** the place a pin stands on: stored when it was set from a place card, else a place box right under it */
+function pinPlace(p) {
+  if (p?.type !== "pin" || pinDistrict(p)) return null;
+  if (p.placeId) { const x = placeById(p.placeId); if (x) return x; }
+  return allPlaces().find(x => Math.abs(x.x - p.x) * IMG.w <= HIT.w / 2 + 2 && Math.abs(x.y - p.y) * IMG.h <= HIT.h / 2 + 2) ?? null;
+}
+/** the district a pin belongs to (set with "Mark Location" in a district card) */
+const pinDistrict = p => {
+  if (p?.type !== "pin") return null;
+  if (p.districtId) return DISTRICTS[p.districtId] ? p.districtId : null;
+  return null;
+};
+function pinsOnDistrict(k) {
+  const out = [];
+  for (const u of game.users) for (const p of pointsOf(u)) if (pinDistrict(p) === k) out.push({u, p});
+  return out;
+}
+/** a marker's symbol: own choice for free markers, else the type's */
+const MARKER_ICONS = ["thumbtack", "location-dot", "star", "flag", "crosshairs", "bullseye", "skull", "triangle-exclamation", "house", "car", "motorcycle", "briefcase", "user-secret", "people-group", "street-view", "eye"];
+const pointIcon = p => (p.icon && MARKER_ICONS.includes(p.icon) && !pinPlace(p) && !pinDistrict(p)) ? `fa-${p.icon}` : POINT_TYPES[p.type].icon;
+const pointName = (u, p) => p.name || (pinPlace(p)?.name) || (pinDistrict(p) && districtName(pinDistrict(p))) || POINT_TYPES[p.type].deflt(u);
+/** all pins on a place (any user) */
+function pinsOnPlace(place) {
+  const out = [];
+  for (const u of game.users) for (const p of pointsOf(u)) if (pinPlace(p)?.id === place.id) out.push({u, p});
+  return out;
+}
+function findPoint(uid, pid) { const u = game.users.get(uid); const p = u && pointsOf(u).find(x => x.id === pid); return p ? {u, p} : null; }
+/** place one of my markers (I am here / We are here move, arrows are added) – returns the point */
+async function setPoint(type, pt) {
+  let list = pointsOf(game.user), point;
+  if (POINT_TYPES[type].single && (point = list.find(p => p.type === type))) {
+    point = {...point, x: pt.x, y: pt.y};
+    list = list.map(p => p.id === point.id ? point : p);
+  } else {
+    point = {id: foundry.utils.randomID(), type, x: pt.x, y: pt.y, name: "",
+      ...(type === "pin" && pt.placeId ? {placeId: pt.placeId} : {}), ...(type === "pin" && pt.districtId ? {districtId: pt.districtId} : {})};
+    list = [...list, point];
+  }
+  await game.user.setFlag(MOD, "points", list);
+  return point;
+}
+async function patchPoint(pid, patch) {
+  await game.user.setFlag(MOD, "points", pointsOf(game.user).map(p => p.id === pid ? {...p, ...patch} : p));
+}
+async function removePoint(pid) {
+  await game.user.setFlag(MOD, "points", pointsOf(game.user).filter(p => p.id !== pid));
+}
+// ---------- battlemaps: every district and every place can link its own scene ----------
+const sceneLinks = () => { const j = game.settings.get(MOD, "scenes"); return j && typeof j === "object" ? j : {}; };
+const sceneOf = key => sceneLinks()[key] ?? null;
+const sceneDoc = key => { const u = sceneOf(key); return u ? (globalThis.fromUuidSync?.(u) ?? null) : null; };
+async function setScene(key, uuid) {
+  if (!isGM()) return;
+  const j = {...sceneLinks()};
+  if (uuid) j[key] = uuid; else delete j[key];
+  await game.settings.set(MOD, "scenes", j);
+}
+/** left-click: view the linked scene */
+async function openScene(key, what) {
+  const uuid = sceneOf(key);
+  if (!uuid) return notify(`No battlemap linked to ${what}${isGM() ? " – right-click the Battlemap button to link a scene." : "."}`, "warn");
+  const scene = await fromUuid(uuid);
+  if (!scene) return notify(`The battlemap linked to ${what} was not found${isGM() ? " – right-click the Battlemap button to link another scene." : "."}`, "warn");
+  const level = CONST.DOCUMENT_OWNERSHIP_LEVELS?.LIMITED ?? 1;
+  if (!isGM() && !scene.testUserPermission(game.user, level))
+    return notify("You may not view this battlemap – the GM must give players at least Limited permission for the scene.", "warn");
+  await scene.view();
+}
+/** right-click (GM): link a scene – from the list or by dropping it from the Scenes directory */
+function chooseScene(key, what) {
+  if (!isGM()) return;
+  const current = sceneOf(key);
+  const folderPath = f => f ? [folderPath(f.folder), f.name].filter(Boolean).join(" › ") : "";
+  const scenes = [...game.scenes].sort((a, b) => a.name.localeCompare(b.name));
+  const options = scenes.map(sc => `<option value="${esc(sc.uuid)}"${sc.uuid === current ? " selected" : ""}>${esc(sc.navName || sc.name)}${sc.folder ? ` (${esc(folderPath(sc.folder))})` : ""}</option>`).join("");
+  const content = `<form class="nca-journal-pick">
+    <p class="notes" style="margin:0 0 6px">Battlemap for <b>${esc(what)}</b>: choose a scene – or drop one from the Scenes directory here.</p>
+    <input type="text" name="search" placeholder="Search …" style="margin-bottom:4px">
+    <select name="scene" size="14" style="width:100%;height:auto">${options}</select>
+    <p class="notes" style="margin:6px 0 0">Linked now: <b data-current>${esc(sceneDoc(key)?.name ?? "—")}</b></p>
+  </form>`;
+  new Dialog({
+    title: `Battlemap: ${what}`,
+    content,
+    buttons: {
+      link: {icon: '<i class="fas fa-link"></i>', label: "Link", callback: html => {
+        const uuid = (html[0] ?? html).querySelector("[name=scene]").value;
+        if (uuid) setScene(key, uuid);
+      }},
+      unlink: {icon: '<i class="fas fa-link-slash"></i>', label: "Unlink", callback: () => setScene(key, null)},
+      cancel: {icon: '<i class="fas fa-times"></i>', label: "Cancel"},
+    },
+    default: "link",
+    render: html => {
+      const root = html[0] ?? html, select = root.querySelector("[name=scene]");
+      root.querySelector("[name=search]").addEventListener("input", ev => {
+        const q = ev.target.value.trim().toLowerCase();
+        for (const o of select.options) o.hidden = !!q && !o.textContent.toLowerCase().includes(q);
+      });
+      select.addEventListener("dblclick", () => root.closest(".app")?.querySelector(".dialog-button.link")?.click());
+      root.addEventListener("dragover", ev => ev.preventDefault());
+      root.addEventListener("drop", ev => {
+        ev.preventDefault();
+        let data; try { data = JSON.parse(ev.dataTransfer?.getData("text/plain") ?? ""); } catch { return; }
+        if (data?.type !== "Scene" || !data.uuid) return notify("Drop a scene here.", "warn");
+        if (![...select.options].some(o => o.value === data.uuid)) return notify("That scene is not in this world (compendium scenes cannot be linked).", "warn");
+        select.value = data.uuid;
+        root.querySelector("[data-current]").textContent = select.selectedOptions[0]?.textContent?.trim() ?? "";
+      });
+      select.selectedOptions[0]?.scrollIntoView({block: "center"});
+    },
+  }, {width: 420}).render(true);
+}
+/** the Battlemap button of a card */
+function sceneButton(key, what) {
+  const doc = sceneDoc(key), linked = !!sceneOf(key);
+  if (!linked && !isGM()) return `<button type="button" class="nca-scene" disabled title="No battlemap linked"><i class="fas fa-map"></i> Battlemap</button>`;
+  const title = linked ? `Open the battlemap${doc ? ` "${doc.name}"` : ""}` : "No battlemap linked yet";
+  return `<button type="button" class="nca-scene ${linked ? "is-linked" : "is-empty"}" data-scene="${esc(key)}" data-what="${esc(what)}"
+    title="${esc(title + (isGM() ? " – right-click: link a scene" : ""))}"><i class="fas fa-map${linked ? "-location-dot" : ""}"></i> Battlemap</button>`;
+}
+const kmPerMapWidth = () => Number(game.settings.get(MOD, "mapWidthKm")) || 10;
+
+// ------------------------------------------------------------------ routing on the street map
+class Router {
+  constructor() { this.ready = null; }
+  load() {
+    this.ready ??= new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const cv = document.createElement("canvas"), k = Math.min(1, 2000 / Math.max(img.width, img.height));   // large masks are scaled down
+        const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+        cv.width = w; cv.height = h;
+        const ctx = cv.getContext("2d", {willReadFrequently: true});
+        ctx.drawImage(img, 0, 0, w, h);
+        const data = ctx.getImageData(0, 0, w, h).data;
+        this.W = w; this.H = h;
+        this.grid = new Uint8Array(this.W * this.H);   // 0 water, 1 land, 2 street
+        for (let i = 0; i < this.grid.length; i++) { const v = data[i * 4]; this.grid[i] = v > 190 ? 2 : v > 60 ? 1 : 0; }
+        resolve(this);
+      };
+      img.onerror = () => { this.ready = null; reject(new Error("the street map could not be loaded")); };
+      img.src = maskSrc();
+    });
+    return this.ready;
+  }
+  /** nearest passable cell (street preferred) around a grid point */
+  snap(gx, gy) {
+    const {W, H, grid} = this;
+    gx = Math.min(W - 1, Math.max(0, Math.round(gx))); gy = Math.min(H - 1, Math.max(0, Math.round(gy)));
+    let land = null;
+    for (let r = 0; r < 80; r++) {
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = gx + dx, y = gy + dy;
+        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        const v = grid[y * W + x];
+        if (v === 2) return y * W + x;
+        if (v === 1 && land === null) land = y * W + x;
+      }
+      if (land !== null && r > 6) return land;
+    }
+    return land;
+  }
+  /** A* over streets (cost 1) and open land (cost 6); water is blocked. a, b: normalized points */
+  route(a, b) {
+    const {W, H, grid} = this;
+    const s = this.snap(a.x * W, a.y * H), t = this.snap(b.x * W, b.y * H);
+    if (s === null || t === null) return null;
+    const N = W * H, g = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+    const tx = t % W, ty = (t / W) | 0;
+    const h = i => { const dx = (i % W) - tx, dy = ((i / W) | 0) - ty; return Math.sqrt(dx * dx + dy * dy); };
+    // binary heap of [f, index]
+    let heapI = new Int32Array(1 << 16), heapF = new Float64Array(1 << 16), size = 0;
+    const push = (i, f) => {
+      if (size >= heapI.length) { const ni = new Int32Array(heapI.length * 2), nf = new Float64Array(heapI.length * 2); ni.set(heapI); nf.set(heapF); heapI = ni; heapF = nf; }
+      let k = size++;
+      while (k > 0) { const p = (k - 1) >> 1; if (heapF[p] <= f) break; heapI[k] = heapI[p]; heapF[k] = heapF[p]; k = p; }
+      heapI[k] = i; heapF[k] = f;
+    };
+    const pop = () => {
+      const top = heapI[0], li = heapI[--size], lf = heapF[size];
+      let k = 0;
+      for (;;) {
+        let c = 2 * k + 1; if (c >= size) break;
+        if (c + 1 < size && heapF[c + 1] < heapF[c]) c++;
+        if (heapF[c] >= lf) break;
+        heapI[k] = heapI[c]; heapF[k] = heapF[c]; k = c;
+      }
+      heapI[k] = li; heapF[k] = lf;
+      return top;
+    };
+    const DX = [1, -1, 0, 0, 1, 1, -1, -1], DY = [0, 0, 1, -1, 1, -1, 1, -1], DC = [1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2];
+    g[s] = 0; push(s, h(s));
+    let found = false;
+    while (size) {
+      const i = pop();
+      if (closed[i]) continue;
+      if (i === t) { found = true; break; }
+      closed[i] = 1;
+      const x = i % W, y = (i / W) | 0;
+      for (let d = 0; d < 8; d++) {
+        const nx = x + DX[d], ny = y + DY[d];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const j = ny * W + nx, v = grid[j];
+        if (!v || closed[j]) continue;
+        const step = DC[d] * (v === 2 ? 1 : 6);
+        const ng = g[i] + step;
+        if (ng < g[j]) { g[j] = ng; from[j] = i; push(j, ng + h(j)); }
+      }
+    }
+    if (!found) return null;
+    const cells = [];
+    for (let i = t; i !== -1; i = from[i]) cells.push(i);
+    cells.reverse();
+    let len = 0;
+    const pts = cells.map(i => [(i % W + 0.5) / W, (((i / W) | 0) + 0.5) / H]);
+    for (let k = 1; k < cells.length; k++) {
+      const dx = (cells[k] % W) - (cells[k - 1] % W), dy = ((cells[k] / W) | 0) - ((cells[k - 1] / W) | 0);
+      len += Math.sqrt(dx * dx + dy * dy);
+    }
+    // the stretch from the clicked points to the street
+    const lead = (p, c) => Math.hypot(p.x * W - (c % W + 0.5), p.y * H - (((c / W) | 0) + 0.5));
+    len += lead(a, s) + lead(b, t);
+    return {points: [[a.x, a.y], ...simplify(pts, 1.2 / W), [b.x, b.y]], km: len / W * kmPerMapWidth()};
+  }
+}
+/** Ramer–Douglas–Peucker on normalized points */
+function simplify(pts, eps) {
+  if (pts.length < 3) return pts;
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop(); let max = 0, idx = -1;
+    const [ax, ay] = pts[a], [bx, by] = pts[b], dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1e-9;
+    for (let i = a + 1; i < b; i++) { const d = Math.abs(dy * pts[i][0] - dx * pts[i][1] + bx * ay - by * ax) / L; if (d > max) { max = d; idx = i; } }
+    if (max > eps && idx > 0) { keep[idx] = 1; stack.push([a, idx], [idx, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+let router = new Router();   // replaced when the GM chooses another street map
+const fmtTime = h => { const m = Math.max(1, Math.round(h * 60)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`; };
+const fmtKm = km => km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`;
+
+// ------------------------------------------------------------------ the map window
+/** v0.10: a window of the V13 kind (ApplicationV2) – title bar with ⋮ menu and Close like every V13 window.
+ *  A window lives from openMap() to close(); reopening makes a new one, which waits until the old one is gone (same id) */
+class NavigatorMap extends foundry.applications.api.ApplicationV2 {
+  static instance = null;
+  static closing = Promise.resolve();
+  static DEFAULT_OPTIONS = {
+    id: "nc-navigator",
+    classes: ["nc-navigator", "themed", "theme-dark"],
+    position: {width: 1180, height: 820},
+    window: {
+      title: "NC Navigator", resizable: true, minimizable: true,
+      // the ⋮ menu (GM only – without entries V13 hides the button). Action names and icons of Combat HUD dX, so its
+      // window button settings ("Show Players", "Close for players") also cover the map
+      controls: [
+        {action: "showPlayers", icon: "fa-solid fa-eye", label: "Show to Players", visible: () => isGM()},
+        {action: "dxCloseForPlayers", icon: "fa-solid fa-eye-slash", label: "Close for Players", visible: () => isGM()},
+        {action: "mapSettings", icon: "fa-solid fa-gear", label: "Map Settings", visible: () => isGM()},
+      ],
+    },
+    actions: {
+      showPlayers() { this.showToPlayers(); },
+      dxCloseForPlayers() { this.closeForPlayers(); },
+      mapSettings() { openSettings(); },
+    },
+  };
+  constructor(options) {
+    super(options);
+    this.view = null; this.route = null; this.mode = null; this.query = ""; this.showAll = false;
+    this.nav = [{type: "home"}];    // home → district (with category filter) / category → place
+  }
+  get cur() { return this.nav[this.nav.length - 1]; }
+  /** the district shown as context (the district view, or the one a place was opened from) */
+  get ctxDistrict() {
+    for (let i = this.nav.length - 1; i >= 0; i--) { const n = this.nav[i]; if (n.type === "district") return n; if (n.type === "home" || n.type === "cat") return null; }
+    return null;
+  }
+  get ctxCat() {
+    for (let i = this.nav.length - 1; i >= 0; i--) { const n = this.nav[i]; if (n.type === "cat") return n.id; if (n.type === "district") return n.cat ?? null; if (n.type === "home") return null; }
+    return null;
+  }
+
+  async _renderHTML() {
+    const gm = isGM();
+    const paths = districtSVG();
+    const html = `<aside class="nca-side">
+        <div class="nca-search"><button type="button" class="nca-tab-home" data-tab="home" title="Overview: all districts and categories"><i class="fas fa-house"></i><span class="nca-tab-name">Overview</span></button><i class="fas fa-magnifying-glass nca-search-icon" title="Search"></i><input type="text" name="q" placeholder="Search …" title="Search places, codes, districts, gangs" value="${esc(this.query)}"></div>
+        <div class="nca-tabs">
+          <button type="button" class="nca-tab-arrow" data-tabscroll="-1" title="Scroll left" hidden><i class="fas fa-chevron-left"></i></button>
+          <div class="nca-tabs-scroll"></div>
+          <button type="button" class="nca-tab-arrow" data-tabscroll="1" title="Scroll right" hidden><i class="fas fa-chevron-right"></i></button>
+        </div>
+        <div class="nca-panel"></div>
+      </aside>
+      <section class="nca-map">
+        <div class="nca-viewport">
+          <div class="nca-stage" style="width:${IMG.w}px;height:${IMG.h}px">
+            <img class="nca-mapimg" width="${IMG.w}" height="${IMG.h}" draggable="false" alt="" hidden>
+            <svg class="nca-districts" viewBox="0 0 ${IMG.w} ${IMG.h}" width="${IMG.w}" height="${IMG.h}">${paths}</svg>
+            <svg class="nca-route" viewBox="0 0 ${IMG.w} ${IMG.h}" width="${IMG.w}" height="${IMG.h}"></svg>
+            <div class="nca-layer"></div>
+          </div>
+        </div>
+        <button type="button" class="nca-collapse"><i class="fas fa-caret-left"></i></button>
+        <div class="nca-setup" hidden></div>
+        <div class="nca-tools">
+          <div class="nca-group">
+            <button type="button" data-act="reset" class="nca-reset" title="${gm ? "Reset: no selection, route or filter – removes all marks and markers of the players (districts, places, I am here, We are here, pins), not your own – and updates the players' open maps" : "Reset: no selection, route or filter – removes your own marks and markers (districts, places, I am here, We are here, pins)"}"><i class="fas fa-rotate-left"></i><span>Reset</span></button>
+            ${gm ? `<button type="button" data-act="resetall" class="nca-reset" title="Reset All: like Reset, and also removes your own (GM) marks – and updates the players' open maps"><i class="fas fa-broom"></i><span>Reset All</span></button>` : ""}
+          </div>
+          ${gm ? `<div class="nca-group"><button type="button" data-act="show" class="nca-show" title="Open the map for all players – with this view, selection, filter and route"><i class="fas fa-users"></i><span>Show to Players</span></button><button type="button" data-act="closeall" class="nca-show" title="Close the map for all players – your own stays open"><i class="fas fa-users-slash"></i><span>Close for Players</span></button></div>` : ""}
+          <div class="nca-group">
+            <button type="button" data-act="route" title="Plan a route: click the start, then the destination (or use the right-click menu)"><i class="fas fa-route"></i><span>Route</span></button>
+            <button type="button" data-act="me" title="I am here: click on the map (in your colour)"><i class="fas fa-street-view"></i><span>I am here</span></button>
+            <button type="button" data-act="we" title="We are here: click on the map (in your colour)"><i class="fas fa-people-group"></i><span>We are here</span></button>
+            <button type="button" data-act="pin" title="Mark Location: click on the map to set a pin (in your colour)"><i class="fas fa-thumbtack"></i><span>Mark</span></button>
+            ${gm ? `<button type="button" data-act="add" title="Add a place: click on the map"><i class="fas fa-location-dot"></i><span>New place</span></button>` : ""}
+            <button type="button" data-act="districts" title="Show all districts in colour"${hasDistricts() ? "" : " hidden"}><i class="fas fa-draw-polygon"></i><span>Districts</span></button>
+          </div>
+        </div>
+        <div class="nca-tools nca-zoom"><div class="nca-group">
+          <button type="button" data-act="zoomin" title="Zoom in"><i class="fas fa-plus"></i></button>
+          <button type="button" data-act="zoomout" title="Zoom out"><i class="fas fa-minus"></i></button>
+          <button type="button" data-act="fit" title="Whole map"><i class="fas fa-expand"></i></button>
+        </div></div>
+        <div class="nca-hover" hidden></div>
+        <div class="nca-hint" hidden></div>
+        <div class="nca-routebox" hidden></div>
+        <div class="nca-menu" hidden></div>
+      </section>`;
+    const root = document.createElement("div");
+    root.className = "nca"; root.innerHTML = html;
+    return root;
+  }
+  _replaceHTML(root, content) { content.replaceChildren(root); }
+  /** runs at every render: the content is new each time, so its listeners never double */
+  async _onRender(context, options) {
+    await super._onRender(context, options);
+    const root = this.element.querySelector(".nca");
+    this.hoverD = null; this.previewSig = ""; this.tabCtx = null;
+    this.el = {
+      root, vp: root.querySelector(".nca-viewport"), stage: root.querySelector(".nca-stage"), layer: root.querySelector(".nca-layer"),
+      svg: root.querySelector(".nca-route"), dsvg: root.querySelector(".nca-districts"), panel: root.querySelector(".nca-panel"),
+      hint: root.querySelector(".nca-hint"), hover: root.querySelector(".nca-hover"),
+      routebox: root.querySelector(".nca-routebox"), menu: root.querySelector(".nca-menu"), q: root.querySelector("[name=q]"),
+    };
+    this.bindViewport();
+    this.watchImage();
+    root.querySelector(".nca-setup").addEventListener("click", ev => {
+      const key = ev.target.closest("[data-setup]")?.dataset.setup; if (!key || !isGM()) return;
+      if (key === "loadMap") return loadMap();
+      if (key === "loadStreetMap") return loadStreetMap();
+      new foundry.applications.apps.FilePicker.implementation({type: "image", current: game.settings.get(MOD, key), callback: path => game.settings.set(MOD, key, path)}).render(true);
+    });
+    root.querySelectorAll(".nca-tools [data-act]").forEach(b => b.addEventListener("click", () => this.tool(b.dataset.act)));
+    this.el.q.addEventListener("input", foundry.utils.debounce(() => { this.query = this.el.q.value.trim(); this.drawPanel(); }, 120));
+    this.el.panel.addEventListener("click", ev => this.panelClick(ev));
+    // hovering a row / tab in the side panel makes its place, district or marker blink on the map
+    const aside = root.querySelector(".nca-side");
+    aside.addEventListener("mousemove", ev => { this.lastPointer = {clientX: ev.clientX, clientY: ev.clientY}; this.panelHover(ev.target); });
+    aside.addEventListener("mouseleave", () => { this.lastPointer = null; this.setPreview(null); this.setHoverKey(null); });
+    this.el.panel.addEventListener("keydown", ev => {
+      if (ev.key !== "Enter" || ev.target.name !== "pname") return;
+      ev.preventDefault(); patchPoint(ev.target.dataset.pid, {name: ev.target.value.trim()});
+    });
+    this.el.panel.addEventListener("contextmenu", ev => {
+      const b = ev.target.closest("[data-journal], [data-scene]"); if (!b) return;
+      ev.preventDefault();
+      if (b.dataset.journal) chooseJournal(b.dataset.journal, b.dataset.what);
+      else chooseScene(b.dataset.scene, b.dataset.what);
+    });
+    this.el.tabs = root.querySelector(".nca-tabs-scroll");
+    // collapsible side panel (remembered per browser)
+    const nca = root, setCollapsed = on => {
+      nca.classList.toggle("is-collapsed", on);
+      const b = root.querySelector(".nca-collapse"); b.title = on ? "Expand the side panel" : "Collapse the side panel to icons";
+      b.querySelector("i").className = `fas ${on ? "fa-caret-right" : "fa-caret-left"}`;
+      try { localStorage.setItem(`${MOD}.collapsed`, on ? "1" : ""); } catch { /* no storage */ }
+      requestAnimationFrame(() => this.tabArrows());
+    };
+    let collapsed = false; try { collapsed = localStorage.getItem(`${MOD}.collapsed`) === "1"; } catch { /* no storage */ }
+    setCollapsed(collapsed);
+    root.querySelector(".nca-collapse").addEventListener("click", () => setCollapsed(!nca.classList.contains("is-collapsed")));
+    root.querySelector(".nca-search-icon").addEventListener("click", () => { if (nca.classList.contains("is-collapsed")) { setCollapsed(false); this.el.q.focus(); } });
+    root.querySelector(".nca-tabs").addEventListener("click", ev => this.tabClick(ev));
+    root.querySelector(".nca-tab-home").addEventListener("click", ev => this.tabClick(ev));
+    root.querySelector(".nca-tabs").addEventListener("contextmenu", ev => this.tabClose(ev));
+    this.tabWatch?.disconnect();
+    this.tabWatch = new ResizeObserver(() => this.tabArrows());
+    this.tabWatch.observe(this.el.tabs);
+    this.el.tabs.addEventListener("scroll", () => this.tabArrows());
+    this.watchEscape(document);
+    setTimeout(() => {   // the window has its size now (no animation frame: those wait while the browser tab is in the background)
+      if (this.el?.root !== root) return;   // closed or rendered again in the meantime
+      if (this.view) this.applyView(); else this.fit();
+      this.drawAll();
+      this.flushPending();
+    });
+    if (maskSrc()) router.load().catch(e => console.warn(MOD, e));
+  }
+  /** the map has a size and a view (not while it opens, is minimized or unfolds again) */
+  get usable() { return !!(this.el && this.view && this.el.vp.clientWidth); }
+  /** what arrived before the map was usable (Show to Players, a shared route) */
+  flushPending() {
+    if (!this.usable) return;
+    const d = this.pending, route = this.pendingRoute;
+    this.pending = this.pendingRoute = null;
+    if (d) this.receive(d);
+    if (route) this.receiveRoute(route);
+  }
+  /** Escape first ends the mode / closes the menu of the map. Foundry listens on the window and closes everything –
+   *  so this listens before it (capture), wherever the focus is. Ends with the window */
+  watchEscape(doc) {
+    this.escDocs ??= new Map();
+    if (this.escDocs.has(doc)) return;
+    const onKey = ev => { if (ev.key === "Escape" && !this.minimized && this.cancelMode()) { ev.preventDefault(); ev.stopPropagation(); } };
+    doc.addEventListener("keydown", onKey, true);
+    this.escDocs.set(doc, onKey);
+  }
+  /** end the mode and close the right-click menu – true if there was something to end */
+  cancelMode() {
+    if (!this.el || (!this.mode && this.el.menu.hidden)) return false;
+    this.setMode(null); this.closeMenu();
+    return true;
+  }
+  _onPosition(position) {
+    super._onPosition(position);
+    if (this.el && this.view) this.applyView();
+  }
+  async maximize() {
+    await super.maximize();
+    this.flushPending();
+  }
+  /** closed before it was drawn (the GM opens and closes quickly): do not draw it any more */
+  _canRender(options) { return this.discarded ? false : super._canRender(options); }
+  async close(options) {
+    if (options?.closeKey && this.cancelMode()) return this;
+    this.discarded = true;
+    clearTimeout(this.blinkSend); clearTimeout(this.blinkWait); clearInterval(this.blinkBeat);
+    if (this.blinkActive) { this.blinkActive = false; game.socket.emit(`module.${MOD}`, {action: "blink", uid: game.user.id, key: null}); }
+    if (NavigatorMap.instance === this) NavigatorMap.instance = null;
+    const closed = super.close(options);
+    NavigatorMap.closing = closed.catch(() => {});
+    return closed;
+  }
+  _onClose(options) {
+    super._onClose(options);
+    this.tabWatch?.disconnect();
+    for (const [doc, onKey] of this.escDocs ?? []) doc.removeEventListener("keydown", onKey, true);
+    this.escDocs = null;
+    for (const {timer} of this.blinks?.values() ?? []) clearTimeout(timer);
+    this.blinks = null;
+    this.el = null;
+  }
+
+  // ---------- pan & zoom ----------
+  bindViewport() {
+    const vp = this.el.vp;
+    let drag = null;
+    vp.addEventListener("wheel", ev => {
+      ev.preventDefault();
+      const r = vp.getBoundingClientRect();
+      this.zoomAt(ev.clientX - r.left, ev.clientY - r.top, Math.pow(1.0015, -ev.deltaY));
+    }, {passive: false});
+    // left-click selects (district / place), right-click opens the menu; both buttons drag the map
+    // middle mouse: ping for everybody – with Shift also centre everybody's map on that point
+    vp.addEventListener("mousedown", ev => { if (ev.button === 1) ev.preventDefault(); });   // no browser auto-scroll
+    vp.addEventListener("auxclick", ev => { if (ev.button === 1) ev.preventDefault(); });
+    vp.addEventListener("pointerdown", ev => {
+      if (ev.button === 1) {
+        ev.preventDefault();
+        const p = this.toMap(ev);
+        return this.ping({uid: game.user.id, x: p.x, y: p.y, center: ev.shiftKey}, true);
+      }
+      if (ev.button !== 0 && ev.button !== 2) return;
+      this.closeMenu();
+      drag = {x: ev.clientX, y: ev.clientY, tx: this.view.tx, ty: this.view.ty, moved: false, target: ev.target, button: ev.button};
+      vp.setPointerCapture(ev.pointerId);
+    });
+    vp.addEventListener("pointermove", ev => {
+      if (!drag) return this.hoverAt(ev);
+      const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+      drag.moved = true; vp.classList.add("is-dragging");
+      this.view.tx = drag.tx + dx; this.view.ty = drag.ty + dy; this.applyView();
+    });
+    const up = ev => {
+      if (!drag) return;
+      const d = drag; drag = null; vp.classList.remove("is-dragging");
+      try { vp.releasePointerCapture(ev.pointerId); } catch { /* released */ }
+      if (d.moved || ev.type === "pointercancel") return;
+      if (this.mode || d.button === 0) this.mapClick(ev, d.target);   // picking a point works with either button
+      else this.openMenu(ev, d.target);
+    };
+    vp.addEventListener("pointerup", up);
+    vp.addEventListener("pointercancel", up);
+    vp.addEventListener("pointerleave", () => this.hoverAt(null));
+    vp.addEventListener("contextmenu", ev => ev.preventDefault());
+    vp.addEventListener("scroll", () => { vp.scrollTop = 0; vp.scrollLeft = 0; });   // focus must not scroll the map
+  }
+  /** something changed under the resting mouse (marked / unmarked, panel redrawn, navigated):
+   *  check the hover blink again – on the map or in the side panel, no need to move the mouse */
+  reHover() {
+    if (!this.el || !this.view) return;
+    const lp = this.lastPointer, target = lp && this.el.root.ownerDocument.elementFromPoint(lp.clientX, lp.clientY);
+    if (target && this.el.vp.contains(target)) {
+      const ev = {clientX: lp.clientX, clientY: lp.clientY, target};
+      const k = !target.closest?.("[data-place],[data-marker]") ? zoneAt(this.toMap(ev).x, this.toMap(ev).y) : null;
+      return this.mapHoverBlink(ev, k);
+    }
+    if (target && this.el.root.querySelector(".nca-side")?.contains(target)) return this.panelHover(target);
+    this.setPreview(null);
+    this.setHoverKey(null);   // the mouse is not on anything of the map – nothing blinks
+  }
+  /** a ping: rings in the user colour at the point (and, with center, the map moves there) – sent to everybody */
+  ping(data, send = false) {
+    if (send) game.socket.emit(`module.${MOD}`, {action: "ping", ...data});
+    if (data.center && this.usable) this.centerOn(data.x, data.y);
+    const u = game.users.get(data.uid), color = userColor(u);
+    const el = document.createElement("div");
+    el.className = "nca-ping";
+    el.style.cssText = `left:${(data.x * IMG.w).toFixed(1)}px;top:${(data.y * IMG.h).toFixed(1)}px;--uc:${color}`;
+    el.innerHTML = `<i></i><i></i><i></i><span>${esc(u?.name ?? "")}</span>`;
+    this.el.layer.appendChild(el);
+    setTimeout(() => el.remove(), 2600);
+  }
+  /** hover: outline the district under the mouse and name it (places have their own tooltip) */
+  hoverAt(ev) {
+    this.lastPointer = ev ? {clientX: ev.clientX, clientY: ev.clientY} : null;
+    const k = ev && !ev.target.closest?.("[data-place],[data-marker]") ? zoneAt(this.toMap(ev).x, this.toMap(ev).y) : null;
+    this.mapHoverBlink(ev, k);
+    if (k === this.hoverD) return;
+    this.hoverD = k;
+    this.el.dsvg.querySelectorAll("path.is-hover").forEach(p => p.classList.remove("is-hover"));
+    if (k) this.el.dsvg.querySelector(`path[data-d="${k}"]`)?.classList.add("is-hover");
+    this.el.hover.hidden = !k;
+    if (k) this.el.hover.innerHTML = `<span class="nca-swatch" style="background:${DISTRICTS[k].color}"></span>${esc(k)} · ${esc(districtName(k))}${DISTRICTS[k].danger ? ` <span class="nca-danger-chip">${esc(DISTRICTS[k].danger)}</span>` : ""}`;
+  }
+  /** hover on the MAP: a marked district / POI or a position marker under the mouse blinks (for everybody) */
+  mapHoverBlink(ev, k) {
+    let key = null;
+    if (ev) {
+      const pointEl = ev.target.closest?.("[data-point]"), placeEl = ev.target.closest?.("[data-place]");
+      if (pointEl) {
+        // a pin that belongs to a POI / district blinks that POI / district
+        const hit = findPoint(pointEl.dataset.uid, pointEl.dataset.point), onPlace = hit && pinPlace(hit.p), onDistrict = hit && pinDistrict(hit.p);
+        key = onPlace ? {kind: "place", id: onPlace.id} : onDistrict ? {kind: "district", id: onDistrict}
+          : {kind: "point", id: pointEl.dataset.point, uid: pointEl.dataset.uid};
+      }
+      else if (placeEl) key = {kind: "place", id: placeEl.dataset.place};
+      else if (k) key = {kind: "district", id: k};
+    }
+    this.setHoverKey(key);
+  }
+  /** hover in the SIDE PANEL: the same for the row / tab / button under the mouse */
+  panelHover(target) {
+    this.setPreview(target?.closest?.("[data-goto],[data-district],[data-tab],[data-gopoint],[data-dmark],[data-dunmark],[data-cat],[data-fcat]"));
+    const row = target?.closest?.("[data-goto],[data-district],[data-tab],[data-gopoint],[data-dmark],[data-dunmark]");
+    const d = row?.dataset ?? {}, dk = d.district || d.dmark || d.dunmark || (DISTRICTS[d.tab] && d.tab);
+    this.setHoverKey(!row ? null : d.goto ? {kind: "place", id: d.goto} : d.gopoint ? {kind: "point", id: d.gopoint, uid: d.uid} : dk ? {kind: "district", id: dk} : null);
+  }
+  /** is it marked (clicked / pinned / a position marker)? only marked things blink */
+  isMarkedKey(key) {
+    if (key?.kind === "district") return !!(allMarks()[key.id] || pinsOnDistrict(key.id).length);
+    if (key?.kind === "place") { const x = placeById(key.id); return !!(x && (allPMarks()[x.id] || pinsOnPlace(x).length)); }
+    if (key?.kind === "point") return !!findPoint(key.uid, key.id);
+    return false;
+  }
+  /** what the mouse rests on – map or side panel, the same rules: only something marked blinks,
+   *  only after the delay from the settings, and only as long as the mouse stays on it */
+  setHoverKey(key) {
+    if (key && !this.isMarkedKey(key)) key = null;
+    const sig = key ? `${key.kind}:${key.id}:${key.uid ?? ""}` : "";
+    if (sig === (this.hoverSig ?? "")) return;
+    this.hoverSig = sig;
+    this.sendBlink(key);
+  }
+  /** start (after the delay from the settings) or stop my blink – here and for everybody */
+  sendBlink(key) {
+    if (this.discarded) return;
+    clearTimeout(this.blinkSend); clearTimeout(this.blinkWait); clearInterval(this.blinkBeat);
+    const emit = () => game.socket.emit(`module.${MOD}`, {action: "blink", uid: game.user.id, key});
+    const go = () => {
+      this.blinkActive = !!key;
+      this.setBlink(game.user.id, key);
+      this.blinkSend = setTimeout(emit, 30);
+      if (key) this.blinkBeat = setInterval(emit, 4000);   // still hovering: the others keep blinking (their copy ends by itself after 10 s)
+    };
+    let delay = 0; try { delay = Math.max(0, Math.min(2, Number(game.settings.get(MOD, "blinkDelay")) || 0)); } catch { /* not registered */ }
+    if (!key || !delay) return go();
+    if (this.blinkActive) { this.blinkActive = false; this.setBlink(game.user.id, null); game.socket.emit(`module.${MOD}`, {action: "blink", uid: game.user.id, key: null}); }
+    this.blinkWait = setTimeout(go, delay * 1000);   // hovering must last this long before it blinks
+  }
+  setBlink(uid, key) {
+    this.blinks ??= new Map();
+    clearTimeout(this.blinks.get(uid)?.timer);
+    if (key) this.blinks.set(uid, {key, timer: uid === game.user.id ? null : setTimeout(() => this.setBlink(uid, null), 10000)});   // stale remote blinks end by themselves
+    else this.blinks.delete(uid);
+    this.applyBlinks();
+  }
+  blinkSelector(key) {
+    if (key?.kind === "place") return `[data-place="${CSS.escape(String(key.id))}"]`;
+    if (key?.kind === "point") return `[data-point="${CSS.escape(String(key.id))}"][data-uid="${CSS.escape(String(key.uid))}"]`;
+    if (key?.kind === "district" && DISTRICTS[key.id]) return `path[data-d="${CSS.escape(key.id)}"]`;
+    return null;
+  }
+  applyBlinks() {
+    if (!this.el) return;
+    this.el.stage.querySelectorAll(".is-blink").forEach(e => { e.classList.remove("is-blink"); e.style.removeProperty("--bc"); });
+    for (const [uid, {key}] of this.blinks ?? []) {
+      const sel = this.blinkSelector(key); if (!sel) continue;
+      const color = userColor(game.users.get(uid));
+      this.el.stage.querySelectorAll(sel).forEach(e => { e.classList.add("is-blink"); e.style.setProperty("--bc", color); });
+    }
+    // my own preview from the side panel (only on my map, at once, marked or not)
+    const own = userColor(game.user);
+    for (const sel of this.previewSels ?? []) this.el.stage.querySelectorAll(sel).forEach(e => { e.classList.add("is-blink"); e.style.setProperty("--bc", own); });
+  }
+  /** hover in the side panel: what is under the mouse blinks on MY map at once (not sent to anybody) –
+   *  a district, a POI, a position marker or a category (all its POIs, in an open district only its ones) */
+  setPreview(row) {
+    const d = row?.dataset ?? {};
+    let keys = [];
+    const dk = d.district || d.dmark || d.dunmark || (DISTRICTS[d.tab] && d.tab);
+    if (d.goto) keys = [{kind: "place", id: d.goto}];
+    else if (d.gopoint) keys = [{kind: "point", id: d.gopoint, uid: d.uid}];
+    else if (dk) keys = [{kind: "district", id: dk}];
+    else if (d.cat !== undefined || d.fcat !== undefined) {
+      const c = d.cat ?? d.fcat, inD = d.fcat !== undefined ? this.ctxDistrict?.id : null;
+      keys = allPlaces().filter(x => (!c || catsOf(x).includes(c)) && (!inD || x.district === inD)).map(x => ({kind: "place", id: x.id}));
+    }
+    const sels = keys.map(k => this.blinkSelector(k)).filter(Boolean), sig = sels.join("|");
+    if (sig === (this.previewSig ?? "")) return;
+    this.previewSig = sig; this.previewSels = sels;
+    this.applyBlinks();
+  }
+  /** zoom limit: 2.5, proportionally more for an image wider than the map units */
+  maxZoom() { return Math.max(2.5, 2.5 * (this.imgW ?? IMG.w) / IMG.w); }
+  /** the stage takes the proportions of the map image; what is visible stays where it is */
+  setMapSize(ratio) {
+    const h = Math.round(IMG.w / ratio);
+    if (!this.el || !(h > 0) || h === IMG.h) return;
+    const before = this.view ? this.sharedView() : null;
+    IMG.h = h;
+    this.el.stage.style.height = `${h}px`;
+    this.el.stage.querySelector(".nca-mapimg").setAttribute("height", h);
+    for (const svg of [this.el.dsvg, this.el.svg]) { svg.setAttribute("viewBox", `0 0 ${IMG.w} ${h}`); svg.setAttribute("height", h); }
+    if (!before) return;   // not drawn yet
+    if (Math.abs(before.z - 1) < 0.01) this.fit(); else this.centerOn(before.x, before.y, before.z * this.fitScale());
+    this.drawAll();
+  }
+  /** forget opened cards whose place, district or category no longer exists */
+  cleanNav() {
+    this.nav = this.nav.filter(n => n.type === "place" ? placeById(n.id) : n.type === "district" ? DISTRICTS[n.id] : n.type === "cat" ? CATEGORIES[n.id] : true);
+    if (!this.nav.length) this.nav = [{type: "home"}];
+  }
+  /** places or districts were loaded or deleted: leave only the cards that are gone */
+  dataChanged() {
+    if (!this.el) return;
+    this.cleanNav();
+    this.hoverD = null; this.el.hover.hidden = true;
+    if (!hasDistricts()) this.showAll = false;
+    this.el.dsvg.innerHTML = districtSVG();
+    if (this.view) { this.applyView(); this.drawAll(); }
+  }
+  /** a (new) map image: take over its size, or say that there is none */
+  watchImage() {
+    const img = this.el.stage.querySelector(".nca-mapimg");
+    img.addEventListener("load", () => {
+      if (!this.el) return;
+      this.imgW = img.naturalWidth || IMG.w;   // an SVG may have no size of its own
+      img.hidden = false;
+      if (img.naturalWidth && img.naturalHeight) this.setMapSize(img.naturalWidth / img.naturalHeight);
+      if (img.getAttribute("src") === mapSrc()) this.maps.mapImage = "ok";
+      this.drawSetup();
+    });
+    img.addEventListener("error", () => {
+      if (!this.el) return;
+      img.hidden = true;
+      if (img.getAttribute("src") === mapSrc()) { this.maps.mapImage = "bad"; if (isGM()) notify("NC Navigator: the map image could not be loaded – choose another one.", "warn"); }
+      this.drawSetup();
+    });
+    this.maps = {mapImage: "", streetMask: ""};   // "" not chosen, "wait" loading, "ok", "bad" could not be loaded
+    this.setMapImage();
+  }
+  /** show the chosen map; until both are there the one that is chosen lies greyed out behind the setup */
+  setMapImage() {
+    if (!this.el) return;
+    const img = this.el.stage.querySelector(".nca-mapimg"), main = mapSrc(), mask = maskSrc(), src = main || mask;
+    if (!src) { img.hidden = true; img.removeAttribute("src"); }
+    if (!main) this.maps.mapImage = "";
+    if (src && img.getAttribute("src") !== src) { if (main) this.maps.mapImage = "wait"; img.src = src; }
+    else if (main && this.maps.mapImage === "") this.maps.mapImage = "ok";   // the same file was the street map before
+    if (!mask) { this.maps.streetMask = ""; this.maskTest = null; }
+    else if (this.maskTest?.getAttribute("src") !== mask) {
+      const test = this.maskTest = new Image(); this.maps.streetMask = "wait";
+      const done = state => { if (!this.el || this.maskTest !== test) return; this.maps.streetMask = state; this.drawSetup(); };
+      test.onload = () => done("ok");
+      test.onerror = () => { done("bad"); if (this.el && this.maskTest === test && isGM()) notify("NC Navigator: the street map could not be loaded – choose another one.", "warn"); };
+      test.src = mask;
+    }
+    this.drawSetup();
+  }
+  /** map image and street map: as long as one is missing the setup covers the map. The district zones react when both are there. */
+  drawSetup() {
+    const {mapImage, streetMask} = this.maps, missing = v => v === "" || v === "bad";
+    const open = missing(mapImage) || missing(streetMask), box = this.el.root.querySelector(".nca-setup");
+    box.hidden = !open;
+    this.el.vp.classList.toggle("is-setup", open);
+    if (open) {
+      const step = (n, key, load, title, text) => {
+        const v = this.maps[key], ok = !missing(v);
+        return `<div class="nca-step${ok ? " is-done" : ""}"><span class="nca-step-no">${ok ? '<i class="fas fa-check"></i>' : n}</span>
+          <div><b>${title}</b><span>${ok ? "Done." : v === "bad" ? "This image could not be loaded – choose another one." : text}</span></div>
+          <div class="nca-step-btns"><button type="button" data-setup="${load}" title="Load an image from your computer"><i class="fas fa-upload"></i> ${title === "Map image" ? "Load Map" : "Load Street Map"}</button>
+          <button type="button" data-setup="${key}" title="Choose an image that is already in Foundry"><i class="fas fa-folder-open"></i> Browse Foundry</button></div></div>`;
+      };
+      box.innerHTML = `<div class="nca-setup-box"><i class="fas fa-map-location-dot"></i>${isGM() ? `<h3>Set up your map</h3>
+        <p>${missing(mapImage) && missing(streetMask) ? "Two images are needed." : "One image is still missing."} The map and its districts become active when both are there.</p>
+        ${step(1, "mapImage", "loadMap", "Map image", "The map of the free Night City Atlas DLC – the districts are made for it.")}
+        ${step(2, "streetMask", "loadStreetMap", "Street map", "Same section as the map: white = street, grey = land, black = water. Routes follow it.")}` : "<h3>The map is not ready yet</h3><p>The GM is still setting it up.</p>"}</div>`;
+    }
+    this.setZones(mapImage === "ok" && streetMask === "ok");
+  }
+  /** the district zones are drawn and react only when both maps are loaded */
+  setZones(on) {
+    mapReady = on;
+    if (!on) { this.hoverD = null; if (this.el?.hover) this.el.hover.hidden = true; }
+    if (this.el && this.view) this.drawDistricts();
+  }
+  fitScale() { const r = this.el.vp.getBoundingClientRect(); return Math.min(r.width / IMG.w, r.height / IMG.h) || 0.1; }
+  fit() {
+    const r = this.el.vp.getBoundingClientRect(), s = this.fitScale();
+    this.view = {s, tx: (r.width - IMG.w * s) / 2, ty: (r.height - IMG.h * s) / 2};
+    this.applyView();
+  }
+  zoomAt(mx, my, factor) {
+    const v = this.view, min = this.fitScale() * 0.7, max = this.maxZoom();
+    const ns = Math.min(max, Math.max(min, v.s * factor));
+    v.tx = mx - (mx - v.tx) * (ns / v.s); v.ty = my - (my - v.ty) * (ns / v.s); v.s = ns;
+    this.applyView();
+  }
+  centerOn(x, y, s) {
+    const r = this.el.vp.getBoundingClientRect();
+    if (s) this.view.s = s;
+    this.view.tx = r.width / 2 - x * IMG.w * this.view.s; this.view.ty = r.height / 2 - y * IMG.h * this.view.s;
+    this.applyView();
+  }
+  /** zoom so that the district fits into the view */
+  showDistrict(k) {
+    const p = this.el.dsvg.querySelector(`path[data-d="${k}"]`); if (!p) return;
+    const b = p.getBBox(), r = this.el.vp.getBoundingClientRect();
+    const s = Math.min(this.maxZoom(), Math.max(this.fitScale(), Math.min(r.width / (b.width * 1.25), r.height / (b.height * 1.25))));
+    this.centerOn((b.x + b.width / 2) / IMG.w, (b.y + b.height / 2) / IMG.h, s);
+  }
+  applyView() {
+    const {s, tx, ty} = this.view;
+    this.el.stage.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+    this.el.stage.style.setProperty("--inv", String(1 / s));
+    this.el.stage.classList.toggle("is-near", s > this.fitScale() * 1.9);   // district labels: full names only when zoomed in
+    this.el.stage.querySelectorAll("[data-w]").forEach(l => l.setAttribute("stroke-width", String(Number(l.dataset.w) / s)));
+  }
+  /** client point → normalized map point */
+  toMap(ev) {
+    const r = this.el.vp.getBoundingClientRect(), {s, tx, ty} = this.view;
+    return {x: (ev.clientX - r.left - tx) / s / IMG.w, y: (ev.clientY - r.top - ty) / s / IMG.h};
+  }
+  /** the normalized view (centre + zoom relative to "whole map") for Show to Players */
+  sharedView() {
+    const r = this.el.vp.getBoundingClientRect(), {s, tx, ty} = this.view;
+    return {x: (r.width / 2 - tx) / s / IMG.w, y: (r.height / 2 - ty) / s / IMG.h, z: s / this.fitScale()};
+  }
+
+  // ---------- navigation ----------
+  go(entry, {push = true, zoom = true} = {}) {
+    if (!this.el) return;   // closed while something was saved
+    this.query = ""; if (this.el?.q) this.el.q.value = "";
+    if (entry.type === "home") this.nav = [{type: "home"}];
+    else if (entry.type === "district") this.nav = [{type: "home"}, entry];
+    else if (entry.type === "cat") this.nav = [{type: "home"}, entry];
+    else if (entry.type === "place" || entry.type === "point") {
+      if (this.cur.type === "place" || this.cur.type === "point") this.nav[this.nav.length - 1] = entry;
+      else if (push) this.nav.push(entry);
+      else this.nav = [{type: "home"}, entry];
+    }
+    this.drawPanel(); this.drawPlaces(); this.drawDistricts(); this.drawMarkers();
+    if (zoom && entry.type === "district") this.showDistrict(entry.id);
+    requestAnimationFrame(() => this.reHover());   // what is under the mouse may now be selected (or no longer)
+  }
+  back() { if (!this.el) return; if (this.nav.length > 1) this.nav.pop(); this.query = ""; this.el.q.value = ""; this.drawPanel(); this.drawPlaces(); this.drawDistricts(); }
+  /** Reset: GM – all marks and markers of the players (districts, places, "I am here", "We are here", pins); player – their own.
+   *  Reset All (GM): also the GM's own marks */
+  async reset(all = false) {
+    const users = isGM() ? game.users.filter(u => all || !u.isGM) : [game.user];
+    for (const u of users) {
+      const f = u.flags?.[MOD] ?? {}, upd = {};
+      if (marksOf(u).length) upd[`flags.${MOD}.-=marks`] = null;
+      if (f.pmarks?.length) upd[`flags.${MOD}.-=pmarks`] = null;
+      if (f.points?.length) upd[`flags.${MOD}.-=points`] = null;
+      if (Object.keys(upd).length) await u.update(upd);
+    }
+    this.nav = [{type: "home"}]; this.route = null; this.query = ""; if (this.el) this.el.q.value = ""; this.showAll = false;
+    this.setMode(null); this.closeMenu(); this.drawAll();   // the view stays ("Whole map" resets it)
+    if (isGM() && this.el) this.showToPlayers({open: false});   // players who have the map open get the reset state – nobody gets it opened
+  }
+
+  // ---------- tools & modes ----------
+  tool(act) {
+    if (act === "reset") return this.reset(false);
+    if (act === "resetall") return isGM() && this.reset(true);
+    if (act === "zoomin" || act === "zoomout") { const r = this.el.vp.getBoundingClientRect(); return this.zoomAt(r.width / 2, r.height / 2, act === "zoomin" ? 1.4 : 1 / 1.4); }
+    if (act === "fit") return this.fit();
+    if (act === "districts") { this.showAll = !this.showAll; return this.drawDistricts(); }
+    if (act === "show") return this.showToPlayers();
+    if (act === "closeall") return this.closeForPlayers();
+    if (act === "route") { this.route = {from: null, to: null, uid: game.user.id}; this.drawRoute(); return this.setMode(this.mode === "routeFrom" ? null : "routeFrom"); }
+    this.setMode(this.mode === act ? null : act);
+  }
+  setMode(mode, data = null) {
+    if (!this.el) return;
+    this.mode = mode; this.modeData = data;
+    const hints = {routeFrom: "Route: click the START (a place or any point) – Esc cancels", routeTo: "Route: now click the DESTINATION – Esc cancels",
+      me: "Click where you are – Esc cancels", we: "Click where your crew is – Esc cancels", pin: "Click the location to mark – Esc cancels", add: "Click where the new place is – Esc cancels",
+      move: "Click the new position of the place – Esc cancels", movePoint: "Click the new position of the marker – Esc cancels"};
+    this.el.hint.hidden = !mode; this.el.hint.textContent = hints[mode] ?? "";
+    this.el.vp.classList.toggle("is-picking", !!mode);
+    this.el.root.querySelectorAll(".nca-tools [data-act]").forEach(b => b.classList.toggle("active", b.dataset.act === mode || (b.dataset.act === "route" && !!mode?.startsWith("route")) || (b.dataset.act === "districts" && this.showAll)));
+  }
+  hitPlace(target) {
+    const el = target?.closest?.("[data-place]");
+    return el ? placeById(el.dataset.place) : null;
+  }
+  pointOf(place, ev) {
+    if (place) return {x: place.x, y: place.y, placeId: place.id, label: place.builtin ? `${place.code} ${place.name}` : place.name};
+    const p = this.toMap(ev), d = zoneAt(p.x, p.y);
+    return {...p, label: d ? districtName(d) : "Point on the map"};
+  }
+  async mapClick(ev, target) {
+    const place = this.hitPlace(target);
+    const marker = target?.closest?.("[data-marker]"), point = target?.closest?.("[data-point]");
+    if (!this.mode) {
+      if (point) {
+        const hit = findPoint(point.dataset.uid, point.dataset.point), onPlace = hit && pinPlace(hit.p), onDistrict = hit && pinDistrict(hit.p);
+        if (onDistrict) return this.go({type: "district", id: onDistrict, cat: null}, {zoom: false});
+        if (onPlace) return this.go({type: "place", id: onPlace.id}, {push: this.cur.type !== "home"});
+        return this.go({type: "point", uid: point.dataset.uid, pid: point.dataset.point}, {push: this.cur.type !== "home"});
+      }
+      if (place) return this.selectPlace(place.id);
+      if (marker) return notify(marker.title);
+      const p = this.toMap(ev), k = zoneAt(p.x, p.y);
+      return k ? this.selectDistrict(k) : undefined;
+    }
+    const pt = this.pointOf(place, ev), mode = this.mode, modeData = this.modeData;   // setMode(null) clears modeData
+    if (mode === "routeFrom") { this.route = {from: pt, to: null, uid: game.user.id}; this.drawRoute(); return this.setMode("routeTo"); }
+    if (mode === "routeTo") { this.setMode(null); return this.setRoute(this.route?.from, pt); }
+    this.setMode(null);
+    if (POINT_TYPES[mode]) return this.placePoint(mode, pt);
+    if (mode === "add") return this.editPlace(null, pt);
+    if (mode === "move") return this.movePlace(modeData, pt);
+    if (mode === "movePoint") return patchPoint(modeData, {x: pt.x, y: pt.y});
+  }
+  /** set one of my markers and open its card (to give it a name) */
+  /** a click on a district – on the map or in the side panel, both behave the same:
+   *  from one of its places back to the district; marked (by anybody) → the mark is removed for everybody;
+   *  otherwise it is marked (for everybody) and opened */
+  async selectDistrict(k, {zoom = false} = {}) {
+    if (!DISTRICTS[k]) return;
+    if (this.ctxDistrict?.id === k && this.cur.type === "place") return this.back();
+    this.setHoverKey(null);   // the blinking would look like the mark is still there
+    if (allMarks()[k]) {
+      await unmarkAll("district", k);
+      if (this.cur.type === "district" && this.cur.id === k) this.go({type: "home"});
+      return;
+    }
+    this.go({type: "district", id: k, cat: null}, {zoom});
+    return toggleMark(k);
+  }
+  /** a click on a POI – on the map or in the side panel, both behave the same (like the districts):
+   *  marked (by anybody) → the mark is removed for everybody; otherwise it is marked (for everybody) and its card opens */
+  async selectPlace(id, {center = false} = {}) {
+    const x = placeById(id); if (!x) return;
+    this.setHoverKey(null);
+    if (allPMarks()[x.id]) {
+      await unmarkAll("pmark", x.id);
+      if (this.cur.type === "place" && this.cur.id === x.id) this.back();
+      return;
+    }
+    this.go({type: "place", id: x.id}, {push: !this.query && this.cur.type !== "home"});
+    if (center) this.centerOn(x.x, x.y, Math.max(this.view.s, this.fitScale() * 3));
+    return togglePMark(x.id);
+  }
+  async placePoint(type, pt) {
+    const p = await setPoint(type, pt), onPlace = pinPlace(p), onDistrict = pinDistrict(p);
+    if (onDistrict) { if (!(this.cur.type === "district" && this.cur.id === onDistrict)) this.go({type: "district", id: onDistrict, cat: null}, {zoom: false}); else this.drawPanel(); return; }
+    if (onPlace) { if (!(this.cur.type === "place" && this.cur.id === onPlace.id)) this.go({type: "place", id: onPlace.id}, {push: this.cur.type !== "home"}); else this.drawPanel(); return; }
+    this.go({type: "point", uid: game.user.id, pid: p.id}, {push: this.cur.type !== "home"});
+    setTimeout(() => this.el?.panel.querySelector("[name=pname]")?.focus(), 50);
+  }
+
+  // ---------- right-click menu ----------
+  openMenu(ev, target = ev.target) {
+    const pointEl = target?.closest?.("[data-point]"), hit = pointEl ? findPoint(pointEl.dataset.uid, pointEl.dataset.point) : null;
+    const place = hit ? null : this.hitPlace(target), gm = isGM();
+    const pt = hit ? {x: hit.p.x, y: hit.p.y, label: pointName(hit.u, hit.p)} : this.pointOf(place, ev);
+    const p = this.toMap(ev), k = place || hit ? null : zoneAt(p.x, p.y);
+    const mine = hit && hit.u.id === game.user.id;
+    const items = [
+      ...(hit ? [["pinfo", POINT_TYPES[hit.p.type].icon, `Show: ${pointName(hit.u, hit.p)}`]] : []),
+      ...(mine ? [["prename", "fa-pen", "Rename"], ["premove", "fa-eraser", "Remove"]] : []),
+      ...(place ? [["info", "fa-circle-info", `Show info: ${place.name}`]] : []),
+      ...(k ? [["district", "fa-draw-polygon", `District: ${districtName(k)}`]] : []),
+      ["routeFrom", "fa-flag", "Route from here"], ["routeTo", "fa-flag-checkered", "Route to here"],
+      ...(hit ? [] : [["me", "fa-street-view", "I am here"], ["we", "fa-people-group", "We are here"], ["pin", "fa-thumbtack", "Mark location here"]]),
+      ...(gm && !place && !hit ? [["add", "fa-map-pin", "Add a place here"]] : []),
+    ];
+    const menu = this.el.menu, r = this.el.vp.getBoundingClientRect();
+    menu.innerHTML = `<div class="nca-menu-title">${esc(pt.label)}</div>` + items.map(([a, i, l]) => `<button type="button" data-m="${a}"><i class="fas ${i}"></i> ${esc(l)}</button>`).join("");
+    menu.hidden = false;
+    menu.style.left = `${Math.min(ev.clientX - r.left, r.width - 210)}px`; menu.style.top = `${Math.max(4, Math.min(ev.clientY - r.top, r.height - 40 - items.length * 30))}px`;
+    menu.onclick = e => {
+      const a = e.target.closest("[data-m]")?.dataset.m; if (!a) return;
+      this.closeMenu();
+      if (a === "routeFrom") { this.setRoute(pt, this.route?.to ?? null); if (!this.route?.to) this.setMode("routeTo"); }
+      else if (a === "routeTo") this.setRoute(this.route?.from ?? this.defaultStart(), pt);
+      else if (POINT_TYPES[a]) this.placePoint(a, pt);
+      else if (a === "add") this.editPlace(null, pt);
+      else if (a === "pinfo" || a === "prename") {
+        this.go({type: "point", uid: hit.u.id, pid: hit.p.id}, {push: this.cur.type !== "home"});
+        if (a === "prename") setTimeout(() => this.el?.panel.querySelector("[name=pname]")?.select(), 50);
+      }
+      else if (a === "premove") removePoint(hit.p.id);
+      else if (a === "info" && place) this.go({type: "place", id: place.id}, {push: this.cur.type !== "home"});
+      else if (a === "district" && k) this.go({type: "district", id: k, cat: null}, {zoom: false});
+    };
+  }
+  closeMenu() { if (this.el?.menu) this.el.menu.hidden = true; }
+  /** a route "to here" without a start: from my "I am here", else my "We are here" */
+  defaultStart() {
+    const list = pointsOf(game.user), me = list.find(p => p.type === "me") ?? list.find(p => p.type === "we");
+    if (me) return {x: me.x, y: me.y, label: pointName(game.user, me)};
+    notify("Choose a start: right-click a place → Route from here.", "warn");
+    return null;
+  }
+
+  // ---------- route ----------
+  async setRoute(from, to) {
+    this.route = {from, to, uid: game.user.id};   // my route – drawn in my colour
+    if (from && to && this.mode?.startsWith("route")) this.setMode(null);
+    if (from && to) {
+      this.drawRoute(true);
+      try {
+        if (maskSrc()) await router.load();
+        await new Promise(r => setTimeout(r, 30));   // let "Finding the way …" show
+        // without a street map the route is the straight line (km: null → shown as "direct")
+        const res = maskSrc() ? router.route(from, to) : {points: [[from.x, from.y], [to.x, to.y]], km: null};
+        if (!res) notify("No way over the streets found between these points.", "warn");
+        this.route = {from, to, uid: game.user.id, ...(res ?? {})};
+      } catch (e) { console.error(MOD, e); notify(`Routing failed: ${e.message}`, "error"); }
+    }
+    this.drawRoute();
+  }
+  drawRoute(busy = false) {
+    if (!this.el) return;   // closed while the way was searched
+    const svg = this.el.svg, box = this.el.routebox, r = this.route;
+    svg.innerHTML = "";
+    // the route (line and flags) in the colour of the player whose route it is
+    this.el.stage.style.setProperty("--rc", userColor(game.users.get(r?.uid) ?? game.user));
+    const P = ([x, y]) => `${(x * IMG.w).toFixed(1)},${(y * IMG.h).toFixed(1)}`;
+    const line = (pts, w, cls) => `<polyline class="${cls}" data-w="${w}" stroke-width="${w / (this.view?.s ?? 1)}" points="${pts.map(P).join(" ")}"/>`;
+    if (r?.points) svg.innerHTML = line(r.points, 9, "nca-route-glow") + line(r.points, 4, "nca-route-line");
+    else if (r?.from && r?.to) svg.innerHTML = line([[r.from.x, r.from.y], [r.to.x, r.to.y]], 3, "nca-route-air");
+    this.drawMarkers();
+    if (!r || (!r.from && !r.to)) { box.hidden = true; return; }
+    box.hidden = false;
+    const times = km => `<div class="nca-rb-times">${SPEEDS.map(sp => `<span title="${sp.label} (${sp.kmh} km/h)"><i class="fas ${sp.icon}"></i> ${fmtTime((sp.direct ? air : km) / sp.kmh)}</span>`).join("")}</div>`;
+    const air = r.from && r.to ? Math.hypot(r.to.x - r.from.x, (r.to.y - r.from.y) * IMG.h / IMG.w) * kmPerMapWidth() : 0;
+    let body = "";
+    if (busy) body = `<div class="nca-rb-busy"><i class="fas fa-spinner fa-spin"></i> Finding the way …</div>`;
+    else if (r.km) {
+      const dists = this.routeDistricts(r.points);
+      const danger = dists.filter(d => DISTRICTS[d]?.danger);
+      body = `<div class="nca-rb-dist"><b>${fmtKm(r.km)}</b> over the streets · ${fmtKm(air)} direct</div>
+        ${times(r.km)}
+        <div class="nca-rb-districts">${dists.map(d => `<span class="${DISTRICTS[d]?.danger ? "is-danger" : ""}" title="${esc(DISTRICTS[d]?.danger ?? "")}">${esc(districtName(d))}</span>`).join(" › ")}</div>
+        ${danger.length ? `<div class="nca-rb-warn"><i class="fas fa-triangle-exclamation"></i> Through ${danger.map(d => `${esc(districtName(d))} (${esc(DISTRICTS[d].danger)})`).join(", ")}</div>` : ""}`;
+    } else if (r.points) body = `<div class="nca-rb-dist"><b>${fmtKm(air)}</b> direct</div>${times(air)}`;
+    else if (r.from && r.to) body = `<div class="nca-rb-dist">${fmtKm(air)} direct – no street route</div>`;
+    else body = `<div class="nca-rb-dist">Click the destination on the map.</div>`;
+    box.innerHTML = `<div class="nca-rb-head"><i class="fas fa-route"></i>
+        <span><b>${esc(r.from?.label ?? "?")}</b> → <b>${esc(r.to?.label ?? "?")}</b></span>
+        <button type="button" data-rb="swap" title="Swap start and destination"><i class="fas fa-right-left"></i></button>
+        ${r.points ? `<button type="button" data-rb="show" title="Show this route to all players"><i class="fas fa-users"></i></button>` : ""}
+        <button type="button" data-rb="clear" title="Clear the route"><i class="fas fa-xmark"></i></button></div>${body}`;
+    box.onclick = ev => {
+      const a = ev.target.closest("[data-rb]")?.dataset.rb;
+      if (a === "clear") { this.route = null; this.setMode(null); this.drawRoute(); }
+      else if (a === "swap" && r.from && r.to) this.setRoute(r.to, r.from);
+      else if (a === "show") this.shareRoute();
+    };
+  }
+  /** the districts the route runs through (from the district areas) */
+  routeDistricts(points) {
+    const out = [];
+    for (let i = 0; i < points.length; i++) {
+      const [x, y] = points[i], prev = points[i - 1];
+      const steps = prev ? Math.max(1, Math.ceil(Math.hypot(x - prev[0], y - prev[1]) / 0.004)) : 1;
+      for (let k = 1; k <= steps; k++) {
+        const d = districtAt(prev ? prev[0] + (x - prev[0]) * k / steps : x, prev ? prev[1] + (y - prev[1]) * k / steps : y);
+        if (d && out[out.length - 1] !== d) out.push(d);
+      }
+    }
+    return out;
+  }
+
+  // ---------- drawing ----------
+  drawAll() { if (!this.el) return; this.drawDistricts(); this.drawPlaces(); this.drawMarkers(); this.drawPanel(); this.drawRoute(); this.setMode(this.mode, this.modeData); this.applyBlinks(); }
+  drawDistricts() {
+    if (!this.el) return;
+    const ctx = this.ctxDistrict?.id ?? null, marks = allMarks();
+    this.el.dsvg.style.display = mapReady ? "" : "none";
+    this.el.layer.classList.toggle("no-zones", !mapReady);
+    this.el.root.querySelector('[data-act="districts"]').hidden = !hasDistricts() || !mapReady;
+    this.el.dsvg.classList.toggle("show-all", this.showAll);
+    this.el.dsvg.querySelectorAll("path").forEach(p => {
+      p.classList.toggle("is-on", p.dataset.d === ctx);
+      p.classList.toggle("is-marked", !!marks[p.dataset.d]);
+    });
+    this.el.layer.querySelectorAll(".nca-dlabel, .nca-mark").forEach(e => e.remove());
+    // who marked which district: name chips in the user colour
+    this.el.layer.insertAdjacentHTML("afterbegin", Object.entries(marks).map(([k, users]) => {
+      const d = DISTRICTS[k];
+      return `<div class="nca-mark" style="left:${(d.label[0] * IMG.w).toFixed(0)}px;top:${(d.label[1] * IMG.h).toFixed(0)}px;--dc:${d.color}">
+        <div class="nca-mark-name"><b>${k}</b> ${esc(d.name)}</div>
+        <div class="nca-mark-users">${users.map(u => `<span style="--uc:${esc(userColor(u))}" title="Marked by ${esc(u.name)}">${esc(u.name)}</span>`).join("")}</div></div>`;
+    }).join(""));
+    this.drawTabs(marks);
+    if (this.showAll) this.el.layer.insertAdjacentHTML("afterbegin", Object.entries(DISTRICTS).filter(([k]) => !marks[k]).map(([k, d]) =>
+      `<div class="nca-dlabel" style="left:${(d.label[0] * IMG.w).toFixed(0)}px;top:${(d.label[1] * IMG.h).toFixed(0)}px;--dc:${d.color}" title="${esc(d.name)}"><b>${k}</b><span> ${esc(d.name)}</span></div>`).join(""));
+    this.el.root.querySelector('[data-act="districts"]')?.classList.toggle("active", this.showAll);
+  }
+  /** a tab for every marked district (next to "Overview") */
+  drawTabs(marks = allMarks()) {
+    const ctx = this.ctxDistrict?.id ?? null, cur = this.cur;
+    const keys = Object.keys(DISTRICTS).filter(k => marks[k]);
+    const scroll = this.el.tabs.scrollLeft;
+    this.el.tabs.innerHTML = keys.map(k => `<button type="button" class="nca-tab${k === ctx ? " active" : ""}" data-tab="${k}" style="--dc:${DISTRICTS[k].color}" title="${esc(DISTRICTS[k].name)} – marked by ${esc(marks[k].map(u => u.name).join(", "))}&#10;Right-click: unmark (for everybody)">
+        <b>${k}</b><span class="nca-tab-name">${esc(keys.length > 3 ? DISTRICTS[k].name.replace(/^The /, "") : DISTRICTS[k].name)}</span><span class="nca-tab-users">${marks[k].map(u => `<i style="background:${esc(userColor(u))}"></i>`).join("")}</span></button>`).join("");
+    this.el.tabs.scrollTo({left: scroll, behavior: "instant"});
+    this.el.root.querySelector(".nca-tab-home")?.classList.toggle("active", cur.type === "home" && !this.query);
+    this.tabArrows();
+    const on = this.el.tabs.querySelector(".active");   // the tab appears a moment after the card opens
+    if (on && ctx !== this.tabCtx) on.scrollIntoView({block: "nearest", inline: "nearest", behavior: "instant"});
+    this.tabCtx = on ? ctx : null;
+  }
+  tabArrows() {
+    if (!this.el) return;
+    const t = this.el.tabs, over = t.scrollWidth > t.clientWidth + 1;
+    const [l, r] = this.el.root.querySelectorAll(".nca-tab-arrow");
+    l.hidden = r.hidden = !over;
+    if (over) { l.disabled = t.scrollLeft <= 0; r.disabled = t.scrollLeft + t.clientWidth >= t.scrollWidth - 1; }
+  }
+  /** right-click on a district tab: unmark it (for everybody) and close it – the tab that is then first
+   *  is the open card; no tab left → Overview */
+  async tabClose(ev) {
+    const b = ev.target.closest("[data-tab]"); if (!b) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const k = b.dataset.tab; if (!DISTRICTS[k]) return;
+    this.setHoverKey(null);
+    await unmarkAll("district", k);
+    if (!this.el) return;
+    const first = Object.keys(DISTRICTS).find(d => d !== k && allMarks()[d]);
+    this.nav = [{type: "home"}]; this.query = ""; this.el.q.value = "";
+    if (first) this.go({type: "district", id: first, cat: null}, {zoom: false});
+    else this.go({type: "home"}, {push: false});
+  }
+  async tabClick(ev) {
+    const b = ev.target.closest("button"); if (!b) return;
+    if (b.dataset.tabscroll) return this.el.tabs.scrollBy({left: Number(b.dataset.tabscroll) * 140, behavior: "smooth"});
+    const t = b.dataset.tab;
+    if (t === "home") return this.go({type: "home"});
+    if (DISTRICTS[t]) this.go({type: "district", id: t, cat: null});
+  }
+  drawPlaces() {
+    if (!this.el) return;
+    const layer = this.el.layer, cur = this.cur, selId = cur.type === "place" ? cur.id : null;
+    const dist = this.ctxDistrict?.id ?? null, cat = this.ctxCat;
+    layer.querySelectorAll("[data-place], .nca-pmark").forEach(e => e.remove());
+    const pm = allPMarks(), chips = [];
+    const html = allPlaces().map(p => {
+      const inScope = (!dist || p.district === dist) && (!cat || catsOf(p).includes(cat));
+      const filtering = !!(dist || cat);
+      const by = pm[p.id];
+      if (by) chips.push(`<div class="nca-pmark" style="left:${(p.x * IMG.w).toFixed(1)}px;top:${(p.y * IMG.h + (p.builtin ? HIT.h / 2 + 3 : 4)).toFixed(1)}px">${by.map(u => `<span style="--uc:${esc(userColor(u))}" title="Marked by ${esc(u.name)}">${esc(u.name)}</span>`).join("")}</div>`);
+      const cls = [p.id === selId ? "is-sel" : "", by ? "is-marked" : "", filtering && !inScope ? "is-dim" : "", cat && inScope && p.id !== selId ? "is-hl" : "", p.hidden ? "is-hidden" : ""].join(" ");
+      const tip = `${p.builtin ? p.code + " · " : ""}${p.name}${p.hidden ? " (hidden from players)" : ""}${by ? ` – marked by ${by.map(u => u.name).join(", ")}` : ""}`;
+      const mc = by ? `;--mc:${esc(userColor(by[0]))}` : "";
+      const left = (p.x * IMG.w).toFixed(1), top = (p.y * IMG.h).toFixed(1);
+      return p.builtin
+        ? `<div class="nca-hit ${cls}" data-place="${esc(p.id)}" style="left:${left}px;top:${top}px;width:${HIT.w}px;height:${HIT.h}px${mc}" data-tooltip="${esc(tip)}"></div>`
+        : `<div class="nca-pin ${cls}" data-place="${esc(p.id)}" style="left:${left}px;top:${top}px;--c:${esc(p.color || "#ffd400")}${mc}" data-tooltip="${esc(tip)}"><i class="fas fa-${esc(p.icon || "location-dot")}"></i></div>`;
+    }).join("");
+    layer.insertAdjacentHTML("beforeend", html + chips.join(""));
+    this.applyBlinks();
+  }
+  drawMarkers() {
+    if (!this.el) return;
+    const layer = this.el.layer;
+    layer.querySelectorAll("[data-marker]").forEach(e => e.remove());
+    const at = (p, html, cls, title) => `<div class="nca-marker ${cls}" data-marker="1" title="${esc(title)}" style="left:${(p.x * IMG.w).toFixed(1)}px;top:${(p.y * IMG.h).toFixed(1)}px">${html}</div>`;
+    let out = "";
+    const cur = this.cur, sel = cur.type === "point" ? `${cur.uid}:${cur.pid}` : null;
+    for (const u of game.users) for (const p of pointsOf(u)) {
+      const name = pointName(u, p), c = esc(userColor(u)), selc = sel === `${u.id}:${p.id}` ? " is-sel" : "";
+      const ic = pointIcon(p), own = ic !== POINT_TYPES[p.type].icon;
+      const body = p.type === "me" ? (own ? `<b class="nca-pt-dot"><i class="fas ${ic}"></i></b>` : `<b class="nca-pt-dot">${esc(u.name.slice(0, 1).toUpperCase())}</b>`)
+        : p.type === "we" ? `<i class="fas ${own ? ic : "fa-people-group"} nca-pt-we"></i>` : `<i class="fas ${ic} nca-pt-pin"></i>`;
+      out += `<div class="nca-marker nca-pt is-${p.type}${selc}" data-marker="1" data-point="${esc(p.id)}" data-uid="${esc(u.id)}" style="--uc:${c};left:${(p.x * IMG.w).toFixed(1)}px;top:${(p.y * IMG.h).toFixed(1)}px"
+        title="${esc(`${POINT_TYPES[p.type].label} – ${name} (${u.name})`)}">${body}<span>${esc(name)}</span></div>`;
+    }
+    const r = this.route;
+    if (r?.from) out += at(r.from, `<i class="fas fa-flag"></i>`, "is-start", `Start: ${r.from.label}`);
+    if (r?.to) out += at(r.to, `<i class="fas fa-flag-checkered"></i>`, "is-goal", `Destination: ${r.to.label}`);
+    layer.insertAdjacentHTML("beforeend", out);
+    this.applyBlinks();
+  }
+
+  // ---------- side panel ----------
+  drawPanel() {
+    if (!this.el) return;
+    requestAnimationFrame(() => this.reHover());   // the row under the mouse is new
+    const p = this.el.panel, gm = isGM(), cur = this.cur;
+    if (this.query) return void (p.innerHTML = this.searchHTML());
+    let html = "";
+    if (cur.type === "place") { const pl = placeById(cur.id); html = pl ? this.placeHTML(pl, gm) : ""; }
+    else if (cur.type === "district") html = this.districtHTML(cur.id, cur.cat);
+    else if (cur.type === "cat") html = this.catHTML(cur.id);
+    else if (cur.type === "point") html = this.pointHTML(cur.uid, cur.pid);
+    if (!html) { this.nav = [{type: "home"}]; html = this.homeHTML(gm); }
+    p.innerHTML = html;
+    this.drawTabs();
+  }
+  backHTML() {
+    const prev = this.nav[this.nav.length - 2];
+    if (!prev || prev.type === "home") return "";   // "Overview" is in the tab row
+    const label = prev.type === "district" ? districtName(prev.id) : prev.type === "cat" ? CATEGORIES[prev.id]?.label ?? "Back"
+      : prev.type === "place" ? placeById(prev.id)?.name ?? "Back" : "Back";
+    return `<div class="nca-back"><button type="button" data-back><i class="fas fa-chevron-left"></i> ${esc(label)}</button></div>`;
+  }
+  homeHTML(gm) {
+    const places = allPlaces(), mine = places.filter(x => !x.builtin);
+    const count = d => places.filter(x => x.district === d).length;
+    const ccount = c => places.filter(x => catsOf(x).includes(c)).length;
+    return `${this.pointsListHTML()}${hasDistricts() ? `<div class="nca-h">Districts</div>
+      <div class="nca-list">${Object.entries(DISTRICTS).map(([k, d]) => `<button type="button" class="nca-row" data-district="${k}" title="${esc(districtName(k))}">
+        <span class="nca-swatch" style="background:${d.color}"></span><span class="nca-code">${k}</span><span class="nca-name">${esc(d.name)}</span>
+        ${d.danger ? `<span class="nca-danger" title="${esc(d.danger)}"><i class="fas fa-triangle-exclamation"></i></span>` : ""}<span class="nca-count">${count(k)}</span></button>`).join("")}</div>` : ""}
+      <div class="nca-h">Categories</div>
+      <div class="nca-list">${Object.entries(CATEGORIES).map(([c, v]) => `<button type="button" class="nca-row" data-cat="${c}" title="${esc(v.label)}">
+        <span class="nca-cicon">${catIcon(c)}</span><span class="nca-name">${esc(v.label)}</span><span class="nca-count">${ccount(c)}</span></button>`).join("")}</div>
+      ${mine.length ? `<div class="nca-h">Places</div><div class="nca-list">${mine.map(x => this.rowHTML(x)).join("")}</div>`
+        : places.length ? "" : `<p class="nca-help">No places yet.${gm ? " Right-click the map → <b>Add a place here</b>, or load a file with <b>Load POIs</b>." : ""}</p>`}
+      ${gm ? `<div class="nca-h">New</div><div class="nca-files">
+        <button type="button" data-new="place" title="New place: click on the map"><i class="fas fa-plus"></i> New place</button>
+        <button type="button" data-new="cat" title="New category"><i class="fas fa-plus"></i> New category</button></div>
+      <div class="nca-h">Files</div><div class="nca-files">
+        <button type="button" data-file="savePois" title="Save all POIs in one file: places with your texts, districts, journal and battlemap links"><i class="fas fa-download"></i> Save POIs</button>
+        <button type="button" data-file="loadPois" title="Load places and districts from a file – add them or replace what is there"><i class="fas fa-upload"></i> Load POIs</button>
+        <button type="button" data-file="saveMap" title="Save the map image as an image file"><i class="fas fa-download"></i> Save Map</button>
+        <button type="button" data-file="loadMap" title="Load a map image from your computer"><i class="fas fa-upload"></i> Load Map</button>
+        <button type="button" data-file="saveStreetMap" title="Save the street map as an image file"><i class="fas fa-download"></i> Save Street Map</button>
+        <button type="button" data-file="loadStreetMap" title="Load a street map for the routes from your computer"><i class="fas fa-upload"></i> Load Street Map</button></div>` : ""}
+      <p class="nca-help"><i class="fas fa-computer-mouse"></i> Drag to move, wheel to zoom. <b>Click</b> a place to open it and mark it for everybody (a click on a marked place removes the mark – whoever set it)${hasDistricts() ? "; districts work the same way" : ""}. <b>Middle mouse</b>: ping for everybody, <b>Shift + middle</b>: also centre everybody's map there. <b>Right-click</b>: menu (info, route, position${gm ? ", new place" : ""}).</p>`;
+  }
+  rowHTML(x, {showDistrict = false} = {}) {
+    return `<button type="button" class="nca-row${x.hidden ? " is-hidden" : ""}" data-goto="${esc(x.id)}" title="${esc(x.name)}">
+      <span class="nca-code"${x.builtin ? ` style="background:${DISTRICTS[x.district]?.color ?? "#b3271f"};color:#000"` : ` style="background:transparent"`}>${x.builtin ? esc(x.code) : `<i class="fas fa-${esc(x.icon || "location-dot")}" style="color:${esc(x.color || "#ffd400")}"></i>`}</span>
+      <span class="nca-name">${esc(x.name)}${showDistrict && DISTRICTS[x.district] ? ` <small>· ${esc(districtName(x.district))}</small>` : ""}</span>
+      <span class="nca-rcats">${catsOf(x).map(c => `<span title="${esc(CATEGORIES[c].label)}">${catIcon(c)}</span>`).join("")}</span>
+      ${x.hidden ? `<i class="fas fa-eye-slash" title="Hidden from players"></i>` : ""}</button>`;
+  }
+  searchHTML() {
+    const q = this.query.toLowerCase();
+    const hits = allPlaces().filter(x => `${x.code ?? ""} ${x.name} ${x.desc ?? ""} ${districtName(x.district)} ${catsOf(x).map(c => CATEGORIES[c].label).join(" ")}`.toLowerCase().includes(q));
+    const dists = Object.entries(DISTRICTS).filter(([k, d]) => d.name.toLowerCase().includes(q) || d.gangs.toLowerCase().includes(q) || d.security.toLowerCase().includes(q));
+    return `${dists.length ? `<div class="nca-h">Districts</div><div class="nca-list">${dists.map(([k, d]) => `<button type="button" class="nca-row" data-district="${k}" title="${esc(districtName(k))}"><span class="nca-swatch" style="background:${d.color}"></span><span class="nca-code">${k}</span><span class="nca-name">${esc(d.name)}</span></button>`).join("")}</div>` : ""}
+      <div class="nca-h">${hits.length} place${hits.length === 1 ? "" : "s"}</div><div class="nca-list">${hits.slice(0, 150).map(x => this.rowHTML(x, {showDistrict: true})).join("")}</div>`;
+  }
+  /** a district: card, category chips (filter), its places grouped by category */
+  districtHTML(k, cat) {
+    const d = DISTRICTS[k]; if (!d) return "";
+    const places = allPlaces().filter(x => x.district === k);
+    const used = Object.keys(CATEGORIES).filter(c => places.some(x => catsOf(x).includes(c)));
+    const chips = `<div class="nca-chips"><button type="button" class="nca-chip${cat ? "" : " active"}" data-fcat="">All <b>${places.length}</b></button>${used.map(c =>
+      `<button type="button" class="nca-chip${cat === c ? " active" : ""}" data-fcat="${c}" title="${esc(CATEGORIES[c].label)}">${catIcon(c)} ${esc(CATEGORIES[c].label)} <b>${places.filter(x => catsOf(x).includes(c)).length}</b></button>`).join("")}</div>`;
+    const groups = (cat ? [cat] : used).map(c => {
+      const list = places.filter(x => catsOf(x).includes(c));
+      return `<div class="nca-h">${catIcon(c)} ${esc(CATEGORIES[c].label)}</div><div class="nca-list">${list.map(x => this.rowHTML(x)).join("")}</div>`;
+    }).join("");
+    const uncat = cat ? [] : places.filter(x => !catsOf(x).length);
+    return `${this.backHTML()}
+      <div class="nca-card" style="border-left-color:${d.color}">
+        <div class="nca-card-title" data-district="${k}" title="${esc(districtName(k))}"><span class="nca-code big" style="background:${d.color};color:#000">${k}</span> ${esc(d.name)}</div>
+        ${d.danger ? `<span class="nca-danger-chip">${esc(d.danger)}</span>` : ""}
+        <p class="nca-desc">${esc(d.desc)}</p>
+        ${d.manager || d.security || d.gangs ? `<dl class="nca-facts"><dt>City Manager</dt><dd>${esc(d.manager || "—")}</dd><dt>Security</dt><dd>${esc(d.security || "—")}</dd><dt>Gangs</dt><dd>${esc(d.gangs || "—")}</dd></dl>` : ""}
+        ${(() => { const pins = pinsOnDistrict(k); return pins.length ? `<div class="nca-pinned"><i class="fas fa-thumbtack"></i> Marked by ${pins.map(h => `<span style="--uc:${esc(userColor(h.u))}">${esc(h.u.name)}</span>`).join("")}</div>` : ""; })()}
+        <div class="nca-actions">${pinsOnDistrict(k).length
+          ? `<button type="button" data-dunmark="${k}" class="nca-markloc is-on" title="Removes the marks of all players on this district"><i class="fas fa-thumbtack"></i> Unmark Location</button>`
+          : `<button type="button" data-dmark="${k}" class="nca-markloc"><i class="fas fa-thumbtack"></i> Mark Location</button>`}
+          ${isGM() ? `<button type="button" data-dedit="${k}"><i class="fas fa-pen"></i> Edit</button>
+          <button type="button" data-ddelete="${k}" class="nca-danger-btn" title="Delete name and texts – the zone stays"><i class="fas fa-eraser"></i> Delete texts</button>` : ""}<div class="nca-linkrow">${journalButton(`district:${k}`, `${k} ${d.name}`)}${sceneButton(`district:${k}`, `${k} ${d.name}`)}</div></div>
+      </div>
+      ${places.length ? chips : `<p class="nca-help">No known locations in this district.</p>`}
+      ${groups}
+      ${uncat.length ? `<div class="nca-h">Other</div><div class="nca-list">${uncat.map(x => this.rowHTML(x)).join("")}</div>` : ""}`;
+  }
+  /** a position marker: owner, name (the owner can rename it), navigate to it */
+  pointHTML(uid, pid) {
+    const hit = findPoint(uid, pid); if (!hit) return "";
+    const {u, p} = hit, mine = u.id === game.user.id, t = POINT_TYPES[p.type], d = districtAt(p.x, p.y);
+    return `${this.backHTML()}
+      <div class="nca-card" style="border-left-color:${esc(userColor(u))}">
+        <div class="nca-card-title" data-gopoint="${esc(p.id)}" data-uid="${esc(u.id)}"><i class="fas ${pointIcon(p)}" style="color:${esc(userColor(u))}"></i> ${esc(pointName(u, p))}</div>
+        <div class="nca-pt-meta">${esc(t.label)} · set by <b style="color:${esc(userColor(u))}">${esc(u.name)}</b>${d ? ` · ${esc(districtName(d))}` : ""}</div>
+        ${mine ? `<div class="nca-pt-name"><input type="text" name="pname" value="${esc(p.name)}" placeholder="${esc(t.deflt(u))}" data-pid="${esc(p.id)}">
+          <button type="button" data-pt="save" title="Save the name"><i class="fas fa-check"></i></button></div>
+          <div class="nca-pt-icons">${MARKER_ICONS.map(i => `<button type="button" data-picon="${i}" class="${pointIcon(p) === `fa-${i}` ? "active" : ""}" title="${i}"><i class="fas fa-${i}"></i></button>`).join("")}</div>` : ""}
+        <div class="nca-actions">
+          <button type="button" data-pt="center"><i class="fas fa-crosshairs"></i> Center</button>
+          <button type="button" data-pt="from"><i class="fas fa-flag"></i> Route from</button>
+          <button type="button" data-pt="to"><i class="fas fa-flag-checkered"></i> Route to</button>
+          ${mine ? `<button type="button" data-pt="move"><i class="fas fa-arrows-up-down-left-right"></i> Move</button>
+          <button type="button" data-pt="remove" class="nca-danger-btn"><i class="fas fa-eraser"></i> Remove</button>` : ""}
+        </div>
+      </div>`;
+  }
+  /** all position markers of all users (home page) */
+  pointsListHTML() {
+    const rows = [];
+    for (const u of game.users) for (const p of pointsOf(u)) rows.push(`<button type="button" class="nca-row" data-gopoint="${esc(p.id)}" data-uid="${esc(u.id)}" title="${esc(pointName(u, p))} · ${esc(u.name)}">
+      <span class="nca-cicon" style="color:${esc(userColor(u))}"><i class="fas ${pointIcon(p)}"></i></span>
+      <span class="nca-name">${esc(pointName(u, p))} <small>· ${esc(u.name)}</small></span></button>`);
+    return rows.length ? `<div class="nca-h">Markers</div><div class="nca-list">${rows.join("")}</div>` : "";
+  }
+  /** a category city-wide, grouped by district */
+  catHTML(c) {
+    const v = CATEGORIES[c]; if (!v) return "";
+    const places = allPlaces().filter(x => catsOf(x).includes(c));
+    const byD = Object.keys(DISTRICTS).filter(k => places.some(x => x.district === k));
+    return `${this.backHTML()}
+      <div class="nca-card"><div class="nca-card-title"><span class="nca-cicon big">${catIcon(c)}</span> ${esc(v.label)}</div>
+        <p class="nca-desc">${places.length} place${places.length === 1 ? "" : "s"}${hasDistricts() ? ` in ${byD.length} district${byD.length === 1 ? "" : "s"}` : ""}.</p>
+        ${isGM() ? `<div class="nca-actions"><button type="button" data-catedit="${c}"><i class="fas fa-pen"></i> Edit</button>
+          <button type="button" data-catdelete="${c}" class="nca-danger-btn"><i class="fas fa-trash"></i> Delete</button></div>` : ""}</div>
+      ${byD.map(k => `<div class="nca-h"><span class="nca-swatch" style="background:${DISTRICTS[k].color}"></span> ${esc(districtName(k))}</div>
+        <div class="nca-list">${places.filter(x => x.district === k).map(x => this.rowHTML(x)).join("")}</div>`).join("")}
+      ${places.some(x => !DISTRICTS[x.district]) ? `<div class="nca-h">${hasDistricts() ? "Elsewhere" : "Places"}</div><div class="nca-list">${places.filter(x => !DISTRICTS[x.district]).map(x => this.rowHTML(x)).join("")}</div>` : ""}`;
+  }
+  placeHTML(x, gm) {
+    const d = DISTRICTS[x.district];
+    return `${this.backHTML()}
+      <div class="nca-card" style="border-left-color:${d?.color ?? "#c4a062"}">
+        <div class="nca-card-title" data-goto="${esc(x.id)}" title="${esc(x.name)}">${x.builtin ? `<span class="nca-code big" style="background:${d?.color ?? "#b3271f"};color:#000">${esc(x.code)}</span>` : `<i class="fas fa-${esc(x.icon || "location-dot")}" style="color:${esc(x.color || "#ffd400")}"></i>`} ${esc(x.name)}</div>
+        ${d ? `<button type="button" class="nca-link" data-district="${x.district}"><span class="nca-swatch" style="background:${d.color}"></span>${esc(districtName(x.district))}${d.danger ? ` <span class="nca-danger-chip">${esc(d.danger)}</span>` : ""}</button>` : ""}
+        <div class="nca-chips">${catsOf(x).map(c => `<button type="button" class="nca-chip" data-cat="${c}">${catIcon(c)} ${esc(CATEGORIES[c].label)}</button>`).join("")}</div>
+        ${x.hidden ? `<div class="nca-hidden-note"><i class="fas fa-eye-slash"></i> Hidden from players</div>` : ""}
+        ${(() => { const pins = pinsOnPlace(x); return pins.length ? `<div class="nca-pinned"><i class="fas fa-thumbtack"></i> Marked by ${pins.map(h => `<span style="--uc:${esc(userColor(h.u))}">${esc(h.u.name)}</span>`).join("")}</div>` : ""; })()}
+        <p class="nca-desc">${esc(x.desc || "—")}</p>
+        ${gm && x.notes ? `<div class="nca-notes"><b>GM notes</b><br>${esc(x.notes).replace(/\n/g, "<br>")}</div>` : ""}
+        <div class="nca-actions">
+          ${(() => { const any = pinsOnPlace(x).length;
+            return any ? `<button type="button" data-pa="unpin" class="nca-markloc is-on" title="Removes the marks of all players on this place"><i class="fas fa-thumbtack"></i> Unmark Location</button>`
+              : `<button type="button" data-pa="pin" class="nca-markloc"><i class="fas fa-thumbtack"></i> Mark Location</button>`; })()}
+          <button type="button" data-pa="center"><i class="fas fa-crosshairs"></i> Center</button>
+          <button type="button" data-pa="from"><i class="fas fa-flag"></i> Route from</button>
+          <button type="button" data-pa="to"><i class="fas fa-flag-checkered"></i> Route to</button>
+          <button type="button" data-pa="me"><i class="fas fa-street-view"></i> I am here</button>
+          <button type="button" data-pa="we"><i class="fas fa-people-group"></i> We are here</button>
+          ${gm ? `<button type="button" data-pa="edit"><i class="fas fa-pen"></i> Edit</button>
+          <button type="button" data-pa="hide"><i class="fas ${x.hidden ? "fa-eye" : "fa-eye-slash"}"></i> ${x.hidden ? "Show to players" : "Hide from players"}</button>
+          ${x.builtin ? "" : `<button type="button" data-pa="move"><i class="fas fa-arrows-up-down-left-right"></i> Move</button>`}
+          <button type="button" data-pa="delete" class="nca-danger-btn"><i class="fas fa-trash"></i> Delete</button>` : ""}
+          <div class="nca-linkrow">${journalButton(`place:${x.id}`, x.builtin ? `${x.code} ${x.name}` : x.name)}${sceneButton(`place:${x.id}`, x.builtin ? `${x.code} ${x.name}` : x.name)}</div>
+        </div>
+      </div>`;
+  }
+  panelClick(ev) {
+    const t = ev.target.closest("button"); if (!t) return;
+    if (t.dataset.file) return {savePois, loadPois, saveMap, loadMap, saveStreetMap, loadStreetMap}[t.dataset.file]?.();
+    if (t.dataset.new) return t.dataset.new === "cat" ? this.editCategory() : this.setMode("add");
+    if (t.dataset.catedit) return this.editCategory(t.dataset.catedit);
+    if (t.dataset.catdelete) return this.deleteCategory(t.dataset.catdelete);
+    if (t.dataset.dedit) return this.editDistrict(t.dataset.dedit);
+    if (t.dataset.ddelete) return this.clearDistrict(t.dataset.ddelete);
+    if (t.dataset.journal) return openJournal(t.dataset.journal, t.dataset.what);
+    if (t.dataset.scene) return openScene(t.dataset.scene, t.dataset.what);
+    if (t.dataset.dmark) {
+      const d = DISTRICTS[t.dataset.dmark];
+      return d && this.placePoint("pin", {x: d.label[0], y: d.label[1], districtId: t.dataset.dmark});
+    }
+    if (t.dataset.dunmark) return unmarkAll("dpin", t.dataset.dunmark);
+    if (t.dataset.gopoint) {
+      const hit = findPoint(t.dataset.uid, t.dataset.gopoint); if (!hit) return;
+      const onPlace = pinPlace(hit.p), onDistrict = pinDistrict(hit.p);
+      this.go(onDistrict ? {type: "district", id: onDistrict, cat: null} : onPlace ? {type: "place", id: onPlace.id} : {type: "point", uid: hit.u.id, pid: hit.p.id}, {push: false, zoom: false});
+      return this.centerOn(hit.p.x, hit.p.y, Math.max(this.view.s, this.fitScale() * 3));
+    }
+    if (t.dataset.picon) {
+      const cur = this.cur, hit = cur.type === "point" ? findPoint(cur.uid, cur.pid) : null;
+      if (hit && hit.u.id === game.user.id) return patchPoint(hit.p.id, {icon: t.dataset.picon});
+      return;
+    }
+    if (t.dataset.pt) {
+      const cur = this.cur, hit = cur.type === "point" ? findPoint(cur.uid, cur.pid) : null; if (!hit) return;
+      const pt = {x: hit.p.x, y: hit.p.y, label: pointName(hit.u, hit.p)}, a = t.dataset.pt;
+      if (a === "center") return this.centerOn(pt.x, pt.y, Math.max(this.view.s, this.fitScale() * 3));
+      if (a === "from") { this.setRoute(pt, this.route?.to ?? null); if (!this.route?.to) this.setMode("routeTo"); return; }
+      if (a === "to") return this.setRoute(this.route?.from ?? this.defaultStart(), pt);
+      if (a === "save") return patchPoint(hit.p.id, {name: this.el.panel.querySelector("[name=pname]").value.trim()});
+      if (a === "move") return this.setMode("movePoint", hit.p.id);
+      if (a === "remove") { this.back(); return removePoint(hit.p.id); }
+    }
+    if (t.hasAttribute("data-back")) return this.back();
+    if (t.dataset.fcat !== undefined) {   // category filter inside a district
+      const cur = this.cur; if (cur.type !== "district") return;
+      cur.cat = t.dataset.fcat || null; this.drawPanel(); return this.drawPlaces();
+    }
+    if (t.dataset.district) return this.selectDistrict(t.dataset.district, {zoom: true});
+    if (t.dataset.cat) return this.go({type: "cat", id: t.dataset.cat});
+    if (t.dataset.goto) return this.selectPlace(t.dataset.goto, {center: true});
+    const a = t.dataset.pa, x = this.cur.type === "place" ? placeById(this.cur.id) : null;
+    if (!a || !x) return;
+    const pt = this.pointOf(x);
+    if (a === "center") this.centerOn(x.x, x.y, Math.max(this.view.s, this.fitScale() * 3));
+    else if (a === "from") { this.setRoute(pt, this.route?.to ?? null); if (!this.route?.to) this.setMode("routeTo"); }
+    else if (a === "to") this.setRoute(this.route?.from ?? this.defaultStart(), pt);
+    else if (POINT_TYPES[a]) this.placePoint(a, pt);
+    else if (a === "unpin") unmarkAll("place", x.id);
+    else if (a === "edit") this.editPlace(x);
+    else if (a === "hide") this.patchPlace(x, {hidden: !x.hidden});
+    else if (a === "move") this.setMode("move", x.id);
+    else if (a === "delete") this.deletePlace(x);
+  }
+
+  // ---------- GM: places ----------
+  async patchPlace(x, patch) {
+    const c = custom();
+    if (x.builtin) c.edits = {...c.edits, [x.code]: {...(c.edits[x.code] ?? {}), ...patch}};
+    else c.places = c.places.map(p => p.id === x.id ? {...p, ...patch} : p);
+    await saveCustom(c);
+  }
+  async movePlace(id, pt) {
+    const x = placeById(id);
+    if (x && !x.builtin) await this.patchPlace(x, {x: pt.x, y: pt.y, district: districtAt(pt.x, pt.y) ?? x.district});
+  }
+  /** GM: every place can be deleted – also the numbered ones from a POI file */
+  async deletePlace(x) {
+    if (!isGM()) return;
+    const ok = await Dialog.confirm({title: "Delete place", content: `<p>Delete <b>${esc(x.builtin ? `${x.code} ${x.name}` : x.name)}</b> with its texts, GM notes and links? Only a saved POI file brings it back.</p>`, defaultYes: false});
+    if (ok) await deletePoi(x);
+  }
+  /** edit a place (built-in: name, categories, description, GM notes, hidden) or create one at pt */
+  editPlace(x, pt = null) {
+    if (!isGM()) return;
+    const isNew = !x, builtin = !!x?.builtin;
+    x ??= {name: "", desc: "", notes: "", hidden: false, icon: "location-dot", color: "#ffd400", cats: [], district: districtAt(pt.x, pt.y) ?? ""};
+    const cats = catsOf(x);
+    const content = `<form class="nca-edit">
+      <div class="form-group"><label>Name</label><div class="form-fields"><input type="text" name="name" value="${esc(x.rawName ?? x.name)}" placeholder="Unnamed place">${clearButton("name")}</div></div>
+      ${builtin ? "" : `<div class="form-group"><label>Icon / colour</label><div class="form-fields">
+        ${iconSelect(ICONS, x.icon)}
+        <input type="color" name="color" value="${esc(x.color || "#ffd400")}"></div></div>
+      ${!hasDistricts() ? "" : `<div class="form-group"><label>District</label><select name="district"><option value="">— none —</option>${Object.entries(DISTRICTS).map(([k, d]) => `<option value="${k}"${k === x.district ? " selected" : ""}>${k}${d.name ? ` – ${esc(d.name)}` : ""}</option>`).join("")}</select></div>`}`}
+      <div class="form-group stacked"><label>Categories</label><div class="nca-catpick">${Object.entries(CATEGORIES).map(([c, v]) =>
+        `<label><input type="checkbox" name="cat" value="${c}"${cats.includes(c) ? " checked" : ""}> ${catIcon(c)} ${esc(v.label)}</label>`).join("")}</div></div>
+      <div class="form-group stacked"><label>Description (players see it) ${clearButton("desc")}</label><textarea name="desc" rows="4">${esc(x.desc)}</textarea></div>
+      <div class="form-group stacked"><label>GM notes (only you) ${clearButton("notes")}</label><textarea name="notes" rows="3">${esc(x.notes)}</textarea></div>
+      <div class="form-group"><label>Hidden from players</label><input type="checkbox" name="hidden"${x.hidden ? " checked" : ""}></div>
+      ${builtin ? `<p class="notes">Numbered place ${esc(x.code)} – "Reset" restores the text and categories from the POI file.</p>` : ""}
+    </form>`;
+    const read = html => {
+      const f = (html[0] ?? html).querySelector("form");
+      const data = {name: f.elements.name.value.trim(), desc: f.desc.value.trim(), notes: f.notes.value.trim(), hidden: f.hidden.checked,
+        cats: [...f.querySelectorAll("[name=cat]:checked")].map(i => i.value)};
+      if (!builtin) Object.assign(data, {icon: f.icon.value, color: f.color.value, district: f.district?.value ?? x.district ?? ""});
+      return data;
+    };
+    const buttons = {
+      save: {icon: '<i class="fas fa-save"></i>', label: isNew ? "Add" : "Save", callback: async html => {
+        const data = read(html);
+        if (isNew) {
+          const c = custom(), id = foundry.utils.randomID();
+          c.places = [...c.places, {id, x: pt.x, y: pt.y, ...data}];
+          this.nav = [{type: "home"}, {type: "place", id}];
+          await saveCustom(c);
+        } else await this.patchPlace(x, data);
+      }},
+      ...(builtin ? {reset: {icon: '<i class="fas fa-rotate-left"></i>', label: "Reset", callback: async () => {
+        const c = custom(); const edits = {...c.edits}; delete edits[x.code]; c.edits = edits; await saveCustom(c);
+      }}} : {}),
+      cancel: {icon: '<i class="fas fa-times"></i>', label: "Cancel"},
+    };
+    new Dialog({title: isNew ? "New place" : `Edit: ${x.name}`, content, buttons, default: "save", render: clearButtons}, {width: 460}).render(true);
+  }
+  /** GM: rename a category, change its icon – or create one (c = null) */
+  editCategory(c = null) {
+    if (!isGM()) return;
+    const v = c ? CATEGORIES[c] : {label: "", icon: "circle"}; if (!v) return;
+    const content = `<form class="nca-edit">
+      <div class="form-group"><label>Name</label><input type="text" name="label" value="${esc(v.label)}" placeholder="New category"></div>
+      <div class="form-group"><label>Icon</label><div class="form-fields"><i class="nca-iconprev fas fa-${esc(v.icon)}"></i>${iconSelect(CAT_ICONS, v.icon)}</div></div></form>`;
+    new Dialog({title: c ? `Edit category: ${v.label}` : "New category", content, default: "save",
+      render: html => { const h = html[0] ?? html, i = h.querySelector(".nca-iconprev"); h.querySelector("[name=icon]").addEventListener("change", ev => { i.className = `nca-iconprev fas fa-${ev.target.value}`; }); },
+      buttons: {
+        save: {icon: '<i class="fas fa-save"></i>', label: c ? "Save" : "Add", callback: async html => {
+          const f = (html[0] ?? html).querySelector("form"), label = f.elements.label.value.trim() || v.label || "New category", icon = f.elements.icon.value;
+          await changeCategories(all => ({...all, [c ?? foundry.utils.randomID()]: {label, icon}}));
+        }},
+        cancel: {icon: '<i class="fas fa-times"></i>', label: "Cancel"},
+      }}, {width: 400}).render(true);
+  }
+  async deleteCategory(c) {
+    const v = CATEGORIES[c]; if (!isGM() || !v) return;
+    const n = allPlaces().filter(x => catsOf(x).includes(c)).length;
+    const ok = await Dialog.confirm({title: "Delete category", content: `<p>Delete the category <b>${esc(v.label)}</b>?${n ? ` Its ${n} place${n === 1 ? "" : "s"} stay${n === 1 ? "s" : ""}, only without this category.` : ""}</p>`, defaultYes: false});
+    if (ok) await changeCategories(all => { delete all[c]; return all; });
+  }
+  /** GM: name, texts and colour of a district */
+  editDistrict(k) {
+    const d = DISTRICTS[k]; if (!isGM() || !d) return;
+    const line = (n, label) => `<div class="form-group"><label>${label}</label><div class="form-fields"><input type="text" name="${n}" value="${esc(d[n])}">${clearButton(n)}</div></div>`;
+    const content = `<form class="nca-edit">${line("name", "Name")}
+      <div class="form-group"><label>Colour</label><input type="color" name="color" value="${esc(d.color)}"></div>
+      <div class="form-group stacked"><label>Description ${clearButton("desc")}</label><textarea name="desc" rows="5">${esc(d.desc)}</textarea></div>
+      ${line("manager", "City Manager")}${line("security", "Security")}${line("gangs", "Gangs")}${line("danger", "Danger (warning on routes)")}</form>`;
+    new Dialog({title: `Edit district: ${k} ${d.name}`, content, default: "save", render: clearButtons, buttons: {
+      save: {icon: '<i class="fas fa-save"></i>', label: "Save", callback: async html => {
+        const f = (html[0] ?? html).querySelector("form").elements;
+        await changeDistrict(k, Object.fromEntries(["name", "color", "desc", "manager", "security", "gangs", "danger"].map(n => [n, f[n].value.trim()])));
+      }},
+      cancel: {icon: '<i class="fas fa-times"></i>', label: "Cancel"},
+    }}, {width: 460}).render(true);
+  }
+  async clearDistrict(k) {
+    const d = DISTRICTS[k]; if (!isGM() || !d) return;
+    const ok = await Dialog.confirm({title: "Delete district texts", content: `<p>Delete name and texts of the district <b>${esc(k)} ${esc(d.name)}</b>? Its zone, colour, places and links stay.</p>`, defaultYes: false});
+    if (ok) await clearDistrict(k);
+  }
+
+  // ---------- Show to Players ----------
+  /** open: true – "Show to Players" opens the map for everybody; false – only maps that are already open follow */
+  showToPlayers({open = true} = {}) {
+    if (!isGM()) return;
+    if (!this.usable) return this.minimized ? this.maximize().then(() => this.usable && this.showToPlayers({open})) : undefined;   // a minimized map has no view to share
+    const r = this.route;
+    const payload = {action: open ? "show" : "sync", view: this.sharedView(), nav: this.nav, showAll: this.showAll,
+      route: r?.from && r?.to ? {from: r.from, to: r.to, points: r.points ?? null, km: r.km ?? null, uid: r.uid ?? game.user.id} : null};
+    game.socket.emit(`module.${MOD}`, payload);
+    if (open) notify("NC Navigator opened for all players.");
+  }
+  /** GM: close the map of all players (the GM's own stays open) */
+  closeForPlayers() {
+    if (!isGM()) return;
+    game.socket.emit(`module.${MOD}`, {action: "close"});
+    notify("NC Navigator closed for all players.");
+  }
+  /** everybody: show my route to all others (they get the map opened on it) */
+  shareRoute() {
+    const r = this.route;
+    if (!r?.from || !r?.to || !r.points) return;
+    game.socket.emit(`module.${MOD}`, {action: "route", by: game.user.name, route: {from: r.from, to: r.to, points: r.points, km: r.km ?? null, uid: r.uid ?? game.user.id}});
+    notify("Route shown to all players.");
+  }
+  /** a route shared by somebody: show it and zoom to it */
+  receiveRoute(data) {
+    if (!this.usable) { this.pendingRoute = data; return; }
+    this.route = data.route;
+    this.drawRoute();
+    const xs = data.route.points.map(p => p[0]), ys = data.route.points.map(p => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), r = this.el.vp.getBoundingClientRect();
+    const s = Math.min(2.5, Math.max(this.fitScale(), Math.min(r.width / ((x1 - x0) * IMG.w * 1.3 || 1), r.height / ((y1 - y0) * IMG.h * 1.3 || 1))));
+    this.centerOn((x0 + x1) / 2, (y0 + y1) / 2, s);
+    notify(`${data.by ?? "Someone"} shows a route: ${data.route.from?.label ?? "?"} → ${data.route.to?.label ?? "?"}`);
+  }
+  /** apply a view / selection / route sent by the GM */
+  async receive(data) {
+    if (!this.usable) { this.pending = data; this.pendingRoute = null; return; }
+    if (Array.isArray(data.nav) && data.nav.length) this.nav = data.nav.filter(n => n.type !== "place" || placeById(n.id));
+    if (!this.nav.length) this.nav = [{type: "home"}];
+    this.showAll = !!data.showAll;
+    this.route = data.route ?? null;
+    this.query = ""; this.el.q.value = "";
+    if (data.view) { const s = this.fitScale() * (data.view.z || 1); this.centerOn(data.view.x, data.view.y, s); }
+    this.drawAll();
+  }
+}
+
+// ------------------------------------------------------------------ open / hooks
+function openMap(data = null) {
+  let app = NavigatorMap.instance;
+  if (!app) {
+    app = NavigatorMap.instance = new NavigatorMap();
+    const made = app;
+    NavigatorMap.closing.then(() => made.render({force: true})).catch(e => {
+      if (NavigatorMap.instance === made) NavigatorMap.instance = null;
+      console.error(MOD, e); notify("The NC Navigator could not be opened – see the console (F12).", "error");
+    });
+  } else if (app.rendered) {
+    if (app.minimized) app.maximize();
+    app.bringToFront();
+  }
+  if (data) app.receive(data);
+  return app;
+}
+/** GM: the module settings, opened on this module */
+async function openSettings() {
+  const sheet = game.settings.sheet;
+  await sheet.render({force: true});
+  try { sheet.changeTab(MOD, "categories"); } catch { /* the settings are open, just on another tab */ }
+}
+function refreshMap() {
+  const app = NavigatorMap.instance;
+  if (app?.el && app.view) { app.cleanNav(); app.drawAll(); }
+}
+function refreshMarks() {
+  const app = NavigatorMap.instance;
+  if (!app?.el || !app.view) return;
+  app.drawDistricts(); app.drawMarkers();
+  // remote blinks on things that are gone (a removed marker) end as well
+  for (const [uid, {key}] of [...(app.blinks ?? [])]) if (uid !== game.user.id && key?.kind === "point" && !findPoint(key.uid, key.id)) app.setBlink(uid, null);
+  app.drawPlaces();
+  app.reHover(); requestAnimationFrame(() => app.reHover());   // mouse still on what was just (un)marked – after the redraw as well
+  const t = app.cur.type, typing = app.el.root.ownerDocument.activeElement?.name === "pname";
+  if (t !== "cat" && !app.query && !typing) {   // the open card follows the marks (Mark / Unmark Location button)
+    const sc = app.el.panel.scrollTop; app.drawPanel(); app.el.panel.scrollTop = sc;
+  }
+}
+
+Hooks.once("init", () => {
+  game.settings.register(MOD, "custom", {scope: "world", config: false, type: Object, default: {places: [], edits: {}}, onChange: refreshMap});
+  game.settings.register(MOD, "data", {scope: "world", config: false, type: Object, default: {}, onChange: () => { readData(); NavigatorMap.instance?.dataChanged(); }});
+  game.settings.register(MOD, "scenes", {scope: "world", config: false, type: Object, default: {}, onChange: refreshMap});
+  game.settings.register(MOD, "journals", {scope: "world", config: false, type: Object, default: {}, onChange: refreshMap});
+  game.settings.register(MOD, "mapImage", {
+    name: "Map image (GM)", hint: "The map of the free Night City Atlas DLC, in any resolution – the module brings none. Everybody sees the image chosen here. Another map has to show the same section, otherwise districts and places are in the wrong spots.",
+    scope: "world", config: true, type: String, default: "", filePicker: "image",
+    onChange: () => NavigatorMap.instance?.setMapImage(),
+  });
+  game.settings.register(MOD, "streetMask", {
+    name: "Street map for routes (GM)", hint: "An image of the same section as your map: white = street, grey = land, black = water / blocked. Routes follow it. The map becomes active when map image and street map are chosen.",
+    scope: "world", config: true, type: String, default: "", filePicker: "image",
+    onChange: () => { router = new Router(); NavigatorMap.instance?.setMapImage(); },
+  });
+  game.settings.register(MOD, "blinkDelay", {
+    name: "Hover highlight delay (s)", hint: "How long the mouse has to rest on a marked place or marker – in the side panel or on the map – before its highlight starts to blink for everybody (0 = at once).",
+    scope: "world", config: true, type: Number, default: 0.4, range: {min: 0, max: 2, step: 0.2},
+  });
+  game.settings.register(MOD, "mapWidthKm", {
+    name: "Map width (km)", hint: "How many kilometres the map is wide – used for distances and travel times on routes. 10 km is a good start.",
+    scope: "world", config: true, type: Number, default: 10, range: {min: 2, max: 60, step: 0.5}, onChange: refreshMap,
+  });
+  // buttons in the module settings: the "window" of such a menu only starts the action (which asks first)
+  const menu = run => class extends foundry.appv1.api.FormApplication { render() { run(); return this; } async _updateObject() {} };
+  game.settings.registerMenu(MOD, "removeMap", {name: "Remove current map", label: "Remove current map", icon: "fas fa-trash", restricted: true, type: menu(removeMap),
+    hint: "Removes map image and street map from this world. Places and districts stay – the zones work again with the next maps. You can save the map first."});
+  game.settings.registerMenu(MOD, "removePois", {name: "Delete all POIs", label: "Delete all POIs", icon: "fas fa-trash", restricted: true, type: menu(removePois),
+    hint: "Deletes all places with their texts, notes and links from this world – on request names and texts of the districts as well. Zones, map and categories stay. You can save the POIs first."});
+  game.keybindings.register(MOD, "open", {name: "Open NC Navigator", editable: [], onDown: () => { openMap(); return true; }});
+});
+Hooks.once("ready", () => {
+  readData();
+  game.socket.on(`module.${MOD}`, data => {
+    if (data?.action === "show" && !isGM()) openMap(data);
+    if (data?.action === "close" && !isGM()) NavigatorMap.instance?.close();
+    if (data?.action === "sync" && !isGM()) NavigatorMap.instance?.receive(data);   // Reset: only open maps follow
+    if (data?.action === "route" && data.route?.points) openMap().receiveRoute(data);   // a route shared by any user (GM included)
+    // a player asks to remove marks of other users: only the active GM does it (once)
+    if (data?.action === "unmark" && ["district", "pmark", "place", "dpin"].includes(data.kind) && isGM() && (game.users.activeGM ?? game.users.find(u => u.isGM && u.active))?.id === game.user.id) unmarkAll(data.kind, data.id);
+    if (data?.action === "blink" && data.uid) NavigatorMap.instance?.setBlink(data.uid, data.key ?? null);   // only if the map is open
+    if (data?.action === "ping" && Number.isFinite(data.x) && Number.isFinite(data.y)) { const app = NavigatorMap.instance; if (app?.el && app.view) app.ping(data); }
+  });
+  globalThis.NCNavigator = {open: openMap, version: VERSION, savePois, loadPois, removePois, saveMap, loadMap, saveStreetMap, loadStreetMap, removeMap};
+});
+Hooks.on("updateUser", (_user, change) => { if (foundry.utils.hasProperty(change, `flags.${MOD}`) || foundry.utils.hasProperty(change, `flags.-=${MOD}`)) refreshMarks(); });
+// the PopOut module moves the window into its own document: Escape has to work there as well
+Hooks.on("PopOut:popout", (app, popout) => { if (app === NavigatorMap.instance) app.watchEscape(popout.document); });
+// the button in the Token Controls (left toolbar)
+Hooks.on("getSceneControlButtons", controls => {
+  const tools = controls.tokens?.tools;
+  if (tools) tools[MOD] = {name: MOD, title: "NC Navigator", icon: "fas fa-map-location-dot", button: true, visible: true,
+    order: Object.keys(tools).length, onChange: () => openMap()};
+});

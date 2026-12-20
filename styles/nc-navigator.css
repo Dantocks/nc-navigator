@@ -1,0 +1,342 @@
+/* NC Navigator */
+/* colours: the module's own – or those of the Pneuma Visual Tools theme of the user (--pvt-base-…), if one is active */
+.nc-navigator, .nca, .nca-dialog, .nca-journal-pick, .nca-edit {
+  --n-win: var(--pvt-base-window, #12171c); --n-side: var(--pvt-base-window, #161d23); --n-card: var(--pvt-base-panel, #1d262d); --n-input: var(--pvt-base-input, #0e1317);
+  --n-text: var(--pvt-base-text, #dfe6e9); --n-muted: var(--pvt-base-muted, #8a9aa3); --n-border: var(--pvt-base-border, #3d4c52);
+  --n-line: color-mix(in srgb, var(--n-border) 55%, var(--n-win)); --n-hover: color-mix(in srgb, var(--n-text) 12%, var(--n-card));
+  --n-accent: var(--pvt-base-accent, #00f0ff); --n-gold: #c4a062; --n-teal: #64f1df; --n-warn: #ff8a65;
+}
+html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-journal-pick, .nca-edit) { --n-gold: #6b4a0c; --n-teal: #0b5f59; --n-warn: #9c2a12; }
+.nc-navigator .window-content { padding: 0; overflow: hidden; background: var(--n-win); color: var(--n-text); }
+/* the window content of V13 is a flex column */
+.nca { flex: 1 1 auto; display: flex; width: 100%; min-height: 0; font-size: 13px; }
+.nca button { line-height: normal; }
+
+/* ---------- side panel ---------- */
+.nca-side { flex: 0 0 300px; width: 300px; min-width: 0; overflow: hidden; display: flex; flex-direction: column; min-height: 0; background: var(--n-side); border-right: 1px solid var(--n-line); }
+.nca-search { display: flex; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid var(--n-line); }
+.nca-search i { color: var(--n-muted); }
+.nca-search input { flex: 1; min-width: 0; background: var(--n-input); color: var(--n-text); border: 1px solid var(--n-border); }
+.nca-panel { flex: 1; overflow-y: auto; padding: 6px 8px 10px; }
+.nca-h { margin: 10px 2px 4px; font-size: 11px; font-weight: bold; letter-spacing: .08em; text-transform: uppercase; color: var(--n-gold); }
+.nca-list { display: flex; flex-direction: column; gap: 2px; }
+.nca-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 6px; margin: 0; text-align: left; background: transparent;
+  border: 1px solid transparent; border-radius: 4px; color: var(--n-text); cursor: pointer; }
+.nca-row:hover { background: var(--n-hover); border-color: var(--n-border); box-shadow: none; }
+.nca-row.is-hidden { opacity: .6; }
+.nca-code { flex: 0 0 auto; min-width: 26px; padding: 1px 4px; text-align: center; font-weight: bold; font-size: 11px; color: #fff; background: #b3271f; border-radius: 3px; }
+.nca-code.big { font-size: 14px; padding: 2px 7px; }
+.nca-row .nca-code:has(i) { background: transparent; }
+.nca-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nca-count { flex: 0 0 auto; font-size: 11px; color: var(--n-muted); }
+.nca-danger { color: var(--n-warn); font-size: 11px; }
+.nca-danger-chip { display: inline-block; padding: 0 6px; border-radius: 8px; font-size: 11px; font-weight: bold; color: #ffccbc; background: #6d1f12; }
+.nca-help { margin: 12px 2px 0; font-size: 11px; color: var(--n-muted); }
+.nca-back button { width: auto; padding: 2px 8px; margin: 2px 0 6px; background: transparent; color: var(--n-muted); border: 1px solid var(--n-border); }
+.nca-card { padding: 8px; background: var(--n-card); border: 1px solid var(--n-border); border-left: 4px solid var(--n-gold); border-radius: 6px; }
+.nca-card-title { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: bold; color: var(--n-text); margin-bottom: 4px; }
+.nca-link { width: auto; padding: 0; margin: 0 0 4px; background: none; border: none; color: var(--n-teal); cursor: pointer; text-align: left; }
+.nca-link:hover { text-decoration: underline; box-shadow: none; }
+.nca-desc { margin: 6px 0; line-height: 1.4; }
+.nca-notes { margin: 6px 0; padding: 6px; background: color-mix(in srgb, var(--n-gold) 15%, var(--n-card)); border: 1px dashed var(--n-gold); border-radius: 4px; font-size: 12px; }
+.nca-hidden-note { font-size: 11px; color: var(--n-warn); }
+.nca-facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; margin: 6px 0 0; font-size: 12px; }
+.nca-facts dt { font-weight: bold; color: var(--n-gold); }
+.nca-facts dd { margin: 0; }
+.nca-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.nca-actions button { flex: 1 1 calc(50% - 4px); padding: 3px 4px; font-size: 12px; background: var(--n-card); color: var(--n-text); border: 1px solid var(--n-border); }
+.nca-actions button:hover { background: var(--n-hover); box-shadow: none; }
+.nca-danger-btn { color: var(--n-warn) !important; }
+
+/* ---------- map ---------- */
+.nca-map { position: relative; flex: 1; min-width: 0; }
+.nca-viewport { position: absolute; inset: 0; overflow: hidden; background: #22262f; cursor: grab; touch-action: none; }
+.nca-viewport.is-dragging { cursor: grabbing; }
+.nca-viewport.is-picking, .nca-viewport.is-picking .nca-hit { cursor: crosshair; }
+.nca-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; --inv: 1; }
+.nca-stage > img { position: absolute; left: 0; top: 0; max-width: none; border: none; user-select: none; pointer-events: none; }
+.nca-route { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.nca-route polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.nca-route-glow { stroke: var(--rc, #00f0ff); stroke-opacity: .35; }
+.nca-route-line { stroke: var(--rc, #00f0ff); }
+.nca-route-air { stroke: var(--rc, #00f0ff); stroke-dasharray: 8 8; opacity: .7; }
+.nca-layer { position: absolute; inset: 0; pointer-events: none; }
+.nca-layer > * { pointer-events: auto; }
+/* district areas */
+.nca-districts { position: absolute; left: 0; top: 0; overflow: visible; }
+.nca-districts path { fill: var(--dc); fill-opacity: 0; stroke: var(--dc); stroke-opacity: 0; stroke-linejoin: round; pointer-events: fill; cursor: pointer; transition: fill-opacity .15s; }
+.nca-districts path.is-hover { fill-opacity: .12; stroke-opacity: .8; }
+.nca-districts.show-all path { fill-opacity: .22; stroke-opacity: .55; }
+.nca-districts path.is-on { fill-opacity: .34; stroke-opacity: 1; }
+.nca-viewport.is-picking .nca-districts path { cursor: crosshair; }
+.nca-dlabel { position: absolute; transform: translate(-50%, -50%) scale(var(--inv)); pointer-events: none !important; white-space: nowrap;
+  padding: 1px 6px; font-size: 12px; font-weight: bold; color: #fff; background: rgba(0,0,0,.7); border-left: 4px solid var(--dc); border-radius: 3px; }
+.nca-dlabel b { color: var(--dc); }
+
+/* location boxes on the image */
+.nca-hit { position: absolute; transform: translate(-50%, -50%); border-radius: 3px; cursor: pointer; }
+.nca-hit:hover { outline: 2px solid #fff; box-shadow: 0 0 10px 3px rgba(255, 255, 255, .6); }
+.nca-hit.is-sel { outline: 3px solid #00f0ff; box-shadow: 0 0 14px 5px rgba(0, 240, 255, .8); }
+.nca-hit.is-marked { outline: 3px solid var(--mc); box-shadow: 0 0 12px 4px var(--mc); }
+.nca-pin.is-marked { filter: drop-shadow(0 0 5px var(--mc)) drop-shadow(0 0 2px #000); }
+.nca-pmark { position: absolute; transform: translate(-50%, 0) scale(var(--inv)); transform-origin: 50% 0; pointer-events: none !important; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; max-width: 220px; z-index: 2; }
+.nca-pmark span { padding: 0 6px; font-size: 11px; font-weight: bold; white-space: nowrap; color: #fff; background: var(--uc); border-radius: 8px; text-shadow: 0 0 2px #000, 0 0 2px #000; box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+.nca-hit.is-hl { outline: 2px solid #ffd400; box-shadow: 0 0 12px 4px rgba(255, 212, 0, .7); }
+.nca-hit.is-hidden { background: repeating-linear-gradient(45deg, rgba(0,0,0,.55) 0 4px, rgba(255,255,255,.18) 4px 8px); }
+
+/* own places, markers: keep their size on screen */
+.nca-pin { position: absolute; transform: translate(-50%, -100%) scale(var(--inv)); transform-origin: 50% 100%; }
+.nca-marker { position: absolute; transform: translate(-50%, -50%) scale(var(--inv)); transform-origin: 50% 50%; }
+.nca-pin { font-size: 30px; color: var(--c); cursor: pointer; filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 3px #000); }
+.nca-pin.is-sel { filter: drop-shadow(0 0 6px #00f0ff) drop-shadow(0 0 2px #000); }
+.nca-pin.is-dim { opacity: .35; }
+.nca-pin.is-hidden { opacity: .55; }
+.nca-marker { display: flex; flex-direction: column; align-items: center; pointer-events: auto; cursor: default; }
+.nca-marker span { margin-top: 2px; padding: 0 5px; font-size: 11px; font-weight: bold; white-space: nowrap; color: #fff; background: rgba(0,0,0,.75); border-radius: 3px; }
+.nca-marker.is-party i { font-size: 26px; color: #00f0ff; padding: 6px; background: rgba(0,0,0,.75); border: 2px solid #00f0ff; border-radius: 50%; box-shadow: 0 0 12px #00f0ff; }
+.nca-marker.is-user b { display: grid; place-items: center; width: 26px; height: 26px; font-size: 14px; color: #fff; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 6px #000; }
+.nca-marker.is-start i, .nca-marker.is-goal i { font-size: 24px; color: var(--rc, #00f0ff); filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 4px #000); }
+.nca-marker.is-start, .nca-marker.is-goal { transform: translate(-15%, -100%) scale(var(--inv)); transform-origin: 15% 100%; }
+
+/* ---------- toolbar, hint, route box, menu ---------- */
+.nca-hint { position: absolute; top: 66px; left: 50%; transform: translateX(-50%); padding: 4px 12px; font-weight: bold; color: #001014; background: #00f0ff; border-radius: 4px; pointer-events: none; }
+.nca-routebox { position: absolute; left: 8px; bottom: 8px; width: min(420px, calc(100% - 64px)); padding: 8px 10px; background: color-mix(in srgb, var(--n-win) 90%, transparent);
+  border: 1px solid #00a8b5; border-left: 4px solid #00f0ff; border-radius: 6px; }
+.nca-rb-head { display: flex; align-items: center; gap: 6px; }
+.nca-rb-head > span { flex: 1; min-width: 0; }
+.nca-rb-head button { flex: 0 0 auto; width: 26px; height: 24px; padding: 0; margin: 0; color: var(--n-text); background: var(--n-card); border: 1px solid var(--n-border); }
+.nca-rb-dist { margin-top: 4px; }
+.nca-rb-times { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; color: var(--n-teal); }
+.nca-rb-districts { margin-top: 4px; font-size: 11px; color: var(--n-muted); }
+.nca-rb-districts .is-danger { color: var(--n-warn); font-weight: bold; }
+.nca-rb-warn { margin-top: 4px; font-size: 12px; color: var(--n-warn); }
+.nca-menu { position: absolute; z-index: 5; min-width: 190px; padding: 4px; background: var(--n-side); border: 1px solid var(--n-border); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.6); }
+.nca-menu-title { padding: 2px 6px 4px; font-size: 11px; font-weight: bold; color: var(--n-gold); border-bottom: 1px solid var(--n-line); margin-bottom: 2px; }
+.nca-menu button { display: block; width: 100%; margin: 0; padding: 4px 6px; text-align: left; color: var(--n-text); background: transparent; border: none; }
+.nca-menu button:hover { background: var(--n-hover); box-shadow: none; }
+.nca-menu button i { width: 18px; text-align: center; color: var(--n-teal); }
+.nca-edit .form-group.stacked { flex-direction: column; align-items: stretch; }
+.nca-edit textarea { width: 100%; min-height: 60px; }
+
+/* v0.2: districts, categories */
+.nca-swatch { display: inline-block; flex: 0 0 auto; width: 10px; height: 10px; border-radius: 2px; margin-right: 2px; vertical-align: middle; box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+.nca-cicon { flex: 0 0 22px; text-align: center; color: var(--n-gold); }
+.nca-cicon.big { font-size: 18px; }
+.nca-rcats { flex: 0 0 auto; display: flex; gap: 4px; font-size: 11px; color: var(--n-muted); }
+.nca-name small { color: var(--n-muted); }
+.nca-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 2px; }
+.nca-chip { width: auto; flex: 0 0 auto; padding: 2px 8px; margin: 0; font-size: 11px; color: var(--n-text); background: var(--n-card); border: 1px solid var(--n-border); border-radius: 12px; cursor: pointer; }
+.nca-chip i { color: var(--n-gold); }
+.nca-chip b { color: var(--n-muted); margin-left: 2px; }
+.nca-chip:hover { background: var(--n-hover); box-shadow: none; }
+.nca-chip.active { color: var(--n-win); background: var(--n-gold); border-color: var(--n-gold); }
+.nca-chip.active i, .nca-chip.active b { color: var(--n-win); }
+.nca-h i { margin-right: 4px; }
+.nca-hover { position: absolute; left: 8px; top: 60px; padding: 3px 10px; font-size: 12px; font-weight: bold; color: var(--n-text); background: color-mix(in srgb, var(--n-win) 90%, transparent); border: 1px solid var(--n-border); border-radius: 4px; pointer-events: none; }
+.nca-hit.is-dim { opacity: 1; background: rgba(10, 14, 18, .55); }
+.nca-catpick { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; }
+.nca-catpick label { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+.nca-catpick i { width: 16px; text-align: center; color: var(--n-gold); }
+.nca-dlabel span { display: none; }
+.nca-stage.is-near .nca-dlabel span { display: inline; }
+/* v0.3: shared district marks + tabs */
+.nca-districts path.is-marked { fill-opacity: .3; stroke-opacity: 1; }
+.nca-districts path.is-on { fill-opacity: 0; stroke-opacity: 1; stroke-dasharray: 10 6; }
+.nca-districts path.is-on.is-marked { fill-opacity: .4; stroke-dasharray: none; }
+.nca-mark { position: absolute; transform: translate(-50%, -50%) scale(var(--inv)); pointer-events: none !important; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.nca-mark-name { padding: 1px 7px; font-size: 13px; font-weight: bold; white-space: nowrap; color: #fff; background: rgba(0,0,0,.78); border-left: 4px solid var(--dc); border-radius: 3px; }
+.nca-mark-name b { color: var(--dc); }
+.nca-mark-users { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; max-width: 220px; }
+.nca-mark-users span { padding: 0 6px; font-size: 11px; font-weight: bold; white-space: nowrap; color: #fff; background: var(--uc); border-radius: 8px; text-shadow: 0 0 2px #000, 0 0 2px #000; box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+.nca-tabs { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--n-line); min-width: 0; }
+.nca-tabs-scroll { flex: 1; display: flex; gap: 4px; overflow: hidden; min-width: 0; scroll-behavior: smooth; }
+.nca-tab { flex: 0 0 auto; width: auto; display: flex; align-items: center; gap: 4px; margin: 0; padding: 2px 8px; font-size: 12px; white-space: nowrap;
+  color: var(--n-text); background: var(--n-card); border: 1px solid var(--n-border); border-bottom: 3px solid var(--dc, var(--n-border)); border-radius: 5px 5px 2px 2px; cursor: pointer; }
+.nca-tab b { color: var(--dc, var(--n-gold)); }
+.nca-tab:hover { background: var(--n-hover); box-shadow: none; }
+.nca-tab.active { background: var(--n-hover); border-color: var(--dc, var(--n-gold)); color: var(--n-text); }
+.nca-tab-users { display: inline-flex; gap: 2px; margin-left: 2px; }
+.nca-tab-users i { width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.7); }
+.nca-tab-arrow { flex: 0 0 auto; width: 22px; height: 24px; margin: 0; padding: 0; color: var(--n-text); background: var(--n-card); border: 1px solid var(--n-border); }
+.nca-tab-arrow:disabled { opacity: .35; }
+/* v0.4: journal buttons */
+.nca-actions button.nca-journal { flex-basis: calc(50% - 4px); color: var(--n-gold); border-color: #5a4a2c; }
+.nca-actions button.nca-journal.is-linked { color: #ffd98a; background: #2f2614; border-color: var(--n-gold); }
+.nca-actions button.nca-journal:disabled { opacity: .4; cursor: default; }
+/* v0.5: position markers in the user colour */
+.nca-pt { cursor: pointer; }
+.nca-pt span { border-bottom: 2px solid var(--uc); }
+.nca-pt .nca-pt-dot { display: grid; place-items: center; width: 26px; height: 26px; font-size: 14px; color: #fff; background: var(--uc); border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 6px #000; text-shadow: 0 0 2px #000; }
+.nca-pt .nca-pt-we { font-size: 22px; color: var(--uc); padding: 6px; background: rgba(0,0,0,.75); border: 2px solid var(--uc); border-radius: 50%; box-shadow: 0 0 10px var(--uc); }
+.nca-pt.is-pin { transform: translate(-50%, -100%) scale(var(--inv)); transform-origin: 50% 100%; flex-direction: column-reverse; }
+.nca-pt .nca-pt-pin { font-size: 28px; color: var(--uc); filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 3px #000); }
+.nca-pt.is-pin span { margin: 0 0 2px; }
+.nca-pt.is-sel .nca-pt-dot, .nca-pt.is-sel .nca-pt-we { outline: 3px solid #00f0ff; outline-offset: 2px; }
+.nca-pt.is-sel .nca-pt-pin { filter: drop-shadow(0 0 6px #00f0ff) drop-shadow(0 0 2px #000); }
+.nca-pt-meta { font-size: 12px; color: var(--n-muted); margin: 2px 0 6px; }
+.nca-pt-name { display: flex; gap: 4px; margin: 4px 0; }
+.nca-pt-name input { flex: 1; min-width: 0; background: var(--n-input); color: var(--n-text); border: 1px solid var(--n-border); }
+.nca-pt-name button { flex: 0 0 30px; width: 30px; margin: 0; color: var(--n-teal); background: var(--n-card); border: 1px solid var(--n-border); }
+.nca-actions button.nca-markloc { flex-basis: 100%; color: var(--n-teal); border-color: #2f6f69; }
+/* v0.6: battlemap button (next to Journal) */
+.nca-actions button.nca-scene { flex-basis: calc(50% - 4px); color: #8fb8ff; border-color: #2c3f5a; }
+.nca-actions button.nca-scene.is-linked { color: #cfe0ff; background: #17233a; border-color: #6c93d8; }
+.nca-actions button.nca-scene:disabled { opacity: .4; cursor: default; }
+.nca-linkrow { flex: 1 1 100%; display: flex; gap: 4px; }
+.nca-linkrow button { flex: 1 1 0 !important; padding: 3px 4px; font-size: 12px; }
+/* v0.6.1: hover in the side panel → blink on the map */
+@keyframes nca-blink { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
+@keyframes nca-blink-fill { 0%, 100% { fill-opacity: .55; stroke-opacity: 1; } 50% { fill-opacity: .08; stroke-opacity: .3; } }
+.nca-hit.is-blink { outline: 3px solid #fff; box-shadow: 0 0 16px 6px var(--bc, #00f0ff); animation: nca-blink .6s ease-in-out infinite; z-index: 3; }
+.nca-pin.is-blink, .nca-pt.is-blink { animation: nca-blink .6s ease-in-out infinite; z-index: 3; }
+.nca-districts path.is-blink { animation: nca-blink-fill .6s ease-in-out infinite; }
+.nca-actions button.nca-markloc.is-on { color: var(--n-win); background: var(--n-teal); border-color: var(--n-teal); }
+.nca-pinned { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 4px 0; font-size: 11px; color: var(--n-muted); }
+.nca-pinned span { padding: 0 6px; font-weight: bold; color: #fff; background: var(--uc); border-radius: 8px; text-shadow: 0 0 2px #000; }
+/* v0.7: blink in the colour of who hovers; collapsible side panel */
+.nca-pin.is-blink, .nca-pt.is-blink { filter: drop-shadow(0 0 8px var(--bc, #00f0ff)) drop-shadow(0 0 2px #000); }
+.nca-side { transition: flex-basis .15s, width .15s; }
+.nca-card-title[data-goto], .nca-card-title[data-district], .nca-card-title[data-gopoint] { cursor: default; }
+.nca-pt-icons { display: flex; flex-wrap: wrap; gap: 3px; margin: 2px 0 6px; }
+.nca-pt-icons button { flex: 0 0 28px; width: 28px; height: 26px; margin: 0; padding: 0; color: var(--n-text); background: var(--n-card); border: 1px solid var(--n-border); }
+.nca-pt-icons button.active { color: var(--n-win); background: var(--n-teal); border-color: var(--n-teal); }
+.nca-pt .nca-pt-dot i { font-size: 13px; }
+/* v0.9.1: ping (middle mouse) */
+.nca-ping { position: absolute; width: 0; height: 0; transform: scale(var(--inv)); pointer-events: none !important; z-index: 6; }
+.nca-ping i { position: absolute; left: -10px; top: -10px; width: 20px; height: 20px; border: 3px solid var(--uc); border-radius: 50%;
+  box-shadow: 0 0 10px var(--uc), inset 0 0 6px var(--uc); animation: nca-ping 1.3s ease-out 2 both; }
+.nca-ping i:nth-child(2) { animation-delay: .22s; }
+.nca-ping i:nth-child(3) { animation-delay: .44s; }
+.nca-ping span { position: absolute; left: 0; top: 18px; transform: translateX(-50%); padding: 0 6px; font-size: 12px; font-weight: bold; white-space: nowrap;
+  color: #fff; background: var(--uc); border-radius: 8px; text-shadow: 0 0 2px #000; animation: nca-ping-fade 2.6s ease-in both; }
+@keyframes nca-ping { 0% { transform: scale(.4); opacity: 1; } 100% { transform: scale(4); opacity: 0; } }
+@keyframes nca-ping-fade { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+/* v0.9.13: linked / not linked stays visible with themes – their styles are loaded outside the module layer, only !important wins */
+.nca-actions button.nca-journal.is-linked { color: #ffd98a !important; background: #4a3a17 !important; border: 1px solid #e0b45c !important; }
+.nca-actions button.nca-scene.is-linked { color: #cfe0ff !important; background: #1f3766 !important; border: 1px solid #7fa8f0 !important; }
+.nca-actions button:is(.nca-journal, .nca-scene).is-empty { color: var(--n-muted) !important; background: transparent !important; border: 1px dashed var(--n-border) !important; }
+.nca-actions button:is(.nca-journal, .nca-scene):is(.is-linked, .is-empty):hover { filter: brightness(1.25); }
+/* v0.9.14: active states stay visible with themes */
+.nca-chip.active, .nca-chip.active:hover { color: var(--n-win) !important; background: var(--n-gold) !important; border-color: var(--n-gold) !important; }
+.nca-chip.active :is(i, b) { color: var(--n-win) !important; }
+.nca-tab { border-bottom: 3px solid var(--dc, var(--n-border)) !important; }
+.nca-tab.active { color: var(--n-text) !important; background: var(--n-hover) !important; border-color: var(--dc, var(--n-gold)) !important; }
+.nca-actions button.nca-markloc.is-on, .nca-pt-icons button.active { color: var(--n-win) !important; background: var(--n-teal) !important; border-color: var(--n-teal) !important; }
+/* v0.9.14: toolbar – Reset | Show to Players | tools, with icon and short label; zoom at the bottom right */
+.nca-map { container-type: inline-size; }
+.nca-tools { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
+.nca-tools > .nca-group:last-child { margin-left: auto; }
+.nca-group { display: flex; pointer-events: auto; overflow: hidden; background: color-mix(in srgb, var(--n-win) 92%, transparent); border: 1px solid var(--n-border); border-radius: 8px; box-shadow: 0 2px 8px rgba(0, 0, 0, .45); }
+.nca-tools button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: auto; min-width: 54px; height: 44px; min-height: 0; margin: 0; padding: 0 8px;
+  color: var(--n-text) !important; background: transparent !important; border: none !important; border-radius: 0 !important; box-shadow: none !important; }
+.nca-tools button + button { border-left: 1px solid var(--n-line) !important; }
+.nca-tools button i { margin: 0; font-size: 16px; line-height: 1; color: var(--n-teal); }
+.nca-tools button span { font-size: 10.5px; line-height: 1; white-space: nowrap; }
+.nca-tools button:hover { background: var(--n-hover) !important; }
+.nca-tools button:focus-visible { outline: 2px solid var(--n-accent); outline-offset: -2px; }
+.nca-tools button.nca-show i { color: var(--n-gold); }
+.nca-tools button.nca-reset i { color: var(--n-warn); }
+.nca-tools button.active { color: var(--n-win) !important; background: var(--n-teal) !important; }
+.nca-tools button.active i { color: var(--n-win); }
+.nca-tools.nca-zoom { top: auto; left: auto; bottom: 8px; }
+.nca-zoom .nca-group { flex-direction: column; }
+.nca-zoom button { min-width: 0; width: 36px; height: 34px; padding: 0; }
+.nca-zoom button + button { border-left: none !important; border-top: 1px solid var(--n-line) !important; }
+@container (max-width: 740px) {
+  .nca-tools button span { display: none; }
+  .nca-tools button { min-width: 36px; height: 34px; padding: 0 6px; }
+  .nca-hint { top: 52px; }
+  .nca-hover { top: 50px; }
+}
+/* v0.9.14: collapsed side panel – icons and codes stay, only the text goes (names as tooltips) */
+.nca.is-collapsed .nca-side { flex-basis: 68px; width: 68px; }
+.nca.is-collapsed .nca-search { flex-direction: column; padding: 8px 4px; }
+.nca.is-collapsed .nca-search-icon { cursor: pointer; padding: 4px; }
+.nca.is-collapsed :is(.nca-search input, .nca-tab-name, .nca-tab-users, .nca-tab-arrow) { display: none !important; }
+.nca.is-collapsed .nca-tabs { flex: 0 0 auto; flex-direction: column; max-height: 35%; padding: 6px 4px; overflow: hidden auto; scrollbar-width: thin; }
+.nca.is-collapsed .nca-tabs-scroll { flex: 0 0 auto; flex-direction: column; overflow: visible; }
+.nca.is-collapsed .nca-tab { justify-content: center; width: 40px; padding: 4px 0; font-size: 13px; }
+.nca.is-collapsed .nca-panel { padding: 6px 4px; overflow-x: hidden; scrollbar-width: thin; }
+.nca.is-collapsed :is(.nca-row > :not(.nca-swatch, .nca-code, .nca-cicon), .nca-card > :not(.nca-card-title), .nca-chips, .nca-help) { display: none; }
+.nca.is-collapsed .nca-row { justify-content: center; gap: 4px; padding: 3px 1px; }
+.nca.is-collapsed .nca-card { padding: 5px 2px; }
+.nca.is-collapsed .nca-card-title { justify-content: center; gap: 0; margin: 0; font-size: 0; }
+.nca.is-collapsed .nca-card-title i { font-size: 17px; }
+.nca.is-collapsed .nca-h { margin: 8px 0 4px; font-size: 0; text-align: center; }
+.nca.is-collapsed .nca-h i { margin: 0; font-size: 14px; }
+.nca.is-collapsed .nca-h:not(:has(i, .nca-swatch)) { height: 1px; margin: 8px 4px; background: var(--n-line); }
+.nca.is-collapsed .nca-back button { display: block; width: 100%; padding: 3px 0; font-size: 0; }
+.nca.is-collapsed .nca-back i { font-size: 13px; }
+/* v0.9.14: list in the Journal / Battlemap window */
+.nca-journal-pick select { color: var(--n-text) !important; background: var(--n-input) !important; border: 1px solid var(--n-border) !important; scrollbar-width: thin; }
+:is(.nca-journal-pick, .nca-edit) option { color: var(--n-text) !important; background: var(--n-input) !important; }
+.nca-journal-pick option { padding: 3px 6px; border-radius: 3px; }
+.nca-journal-pick option:hover { background: var(--n-hover) !important; }
+.nca-journal-pick option:checked { color: var(--n-win) !important; background: var(--n-teal) linear-gradient(var(--n-teal), var(--n-teal)) !important; }
+.nca-panel, .nca-tabs, .nca-journal-pick select { scrollbar-color: var(--n-border) transparent; }
+/* v0.9.15: side panel: "Overview" next to the search, the arrow of Foundry's sidebar on the edge to the map */
+.nca-tab-home { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 6px; width: auto; height: 28px; min-height: 0; margin: 0; padding: 0 10px; font-size: 12px;
+  color: var(--n-text); background: var(--n-card); border: 1px solid var(--n-border); border-radius: 4px; cursor: pointer; }
+.nca-search .nca-tab-home i { margin: 0; color: var(--n-gold); }
+.nca-tab-home.active { color: var(--n-win) !important; background: var(--n-gold) !important; border-color: var(--n-gold) !important; }
+.nca-search .nca-tab-home.active i { color: var(--n-win); }
+.nca-tabs:not(:has(.nca-tab)) { display: none; }
+.nca-collapse { position: absolute; z-index: 4; left: 0; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 22px; height: 56px; min-height: 0; margin: 0; padding: 0; cursor: pointer;
+  color: var(--n-text); background: color-mix(in srgb, var(--n-win) 92%, transparent); border: 1px solid var(--n-border); border-left: none !important; border-radius: 0 8px 8px 0 !important; }
+.nca-collapse i { margin: 0; font-size: 16px; }
+.nca-collapse:hover { background: var(--n-hover) !important; }
+.nca.is-collapsed .nca-tab-home { width: 40px; height: 34px; padding: 0; }
+.nca-tab-arrow[hidden] { display: none !important; }
+/* v0.9.16: up to 5 district tabs side by side – names cut off as needed (full name: tooltip), more than 5: arrows */
+.nca-tab { flex: 1 0 calc((100% - 16px) / 5); min-width: 0; max-width: max-content; gap: 3px; padding: 2px 5px; overflow: hidden; }
+.nca-tab b, .nca-tab-users { flex: 0 0 auto; }
+.nca-tab .nca-tab-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nca-tabs-scroll:has(.nca-tab:nth-child(4)) .nca-tab-name { text-overflow: clip; }
+.nca-tab-users { margin-left: 0; }
+.nca-tab-users i + i { margin-left: -5px; }
+.nca.is-collapsed .nca-tab { flex: 0 0 auto; max-width: none; }
+.nca-tabs .nca-tab-arrow { width: 16px; }
+.nca-tab-users i { width: 7px; height: 7px; }
+/* v0.10: the small dialogs (still V1 windows) – dark like the map, or in the colours of the theme */
+.nca-dialog .window-content { color: var(--n-text); background: var(--n-win); }
+.nca-dialog .window-content :is(input:not([type="checkbox"], [type="color"]), select, textarea) { color: var(--n-text); background: var(--n-input); border: 1px solid var(--n-border); }
+.nca-dialog .window-content .notes { color: var(--n-muted); }
+.nca-dialog .dialog-buttons { flex-wrap: wrap; row-gap: 5px; }
+.nca-dialog .dialog-buttons button { color: var(--n-text); background: var(--n-card); border: 1px solid var(--n-border); white-space: nowrap; }
+.nca-dialog .dialog-buttons button:hover { border-color: var(--n-teal); background: var(--n-hover); }
+.nca-dialog .dialog-buttons button.default { border-color: var(--n-teal); }
+.nca-dialog input[type="checkbox"] { --checkbox-size: 16px; flex: 0 0 auto; width: 16px; height: 16px; margin: 0; }
+/* setup: map image or street map still missing – what is there lies greyed out behind it */
+.nca-viewport.is-setup .nca-stage { filter: grayscale(1); opacity: .3; pointer-events: none; }
+.nca-setup { position: absolute; inset: 60px 0 0; display: flex; align-items: center; justify-content: center; padding: 10px; overflow: auto; pointer-events: none; }
+.nca-setup[hidden] { display: none; }
+.nca-setup-box { width: min(520px, 100%); margin: auto; padding: 18px 22px; display: flex; flex-direction: column; gap: 10px; text-align: center; pointer-events: auto;
+  color: var(--n-text); background: var(--n-win); border: 2px solid var(--n-teal); border-radius: 10px; box-shadow: 0 0 30px rgba(0,0,0,.7); }
+.nca-setup-box > i { font-size: 44px; color: var(--n-gold); }
+.nca-setup-box h3 { margin: 0; border: none; font-size: 22px; color: var(--n-text); }
+.nca-setup-box p { margin: 0; color: var(--n-muted); }
+.nca-step { display: flex; align-items: center; gap: 12px; padding: 8px 10px; text-align: left; background: var(--n-card); border: 1px solid var(--n-gold); border-radius: 6px; }
+.nca-step.is-done { border-color: var(--n-border); opacity: .75; }
+.nca-step > div { flex: 1; min-width: 0; }
+.nca-step b { display: block; font-size: 15px; }
+.nca-step div span { font-size: 12px; color: var(--n-muted); }
+.nca-step-no { flex: 0 0 28px; height: 28px; display: flex; align-items: center; justify-content: center; font-weight: bold; color: #000; background: var(--n-gold); border-radius: 50%; }
+.nca-step.is-done .nca-step-no { background: var(--n-teal); }
+.nca-setup button { flex: 0 0 auto; width: auto; margin: 0; padding: 4px 14px; color: var(--n-text); background: var(--n-card); border: 1px solid var(--n-teal); }
+.nca-step > .nca-step-btns { flex: 0 0 150px; display: flex; flex-direction: column; gap: 4px; }
+.nca-step-btns button { width: 100%; white-space: nowrap; }
+/* Save / Load */
+.nca-files { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.nca-files button { margin: 0; padding: 3px 4px; font-size: 12px; color: var(--n-text); background: var(--n-card); border: 1px solid var(--n-border); }
+.nca-files button:hover { background: var(--n-hover); box-shadow: none; }
+.nca-files i { color: var(--n-gold); }
+.nca.is-collapsed .nca-files { grid-template-columns: 1fr; }
+.nca.is-collapsed .nca-files button { font-size: 0; }
+.nca.is-collapsed .nca-files i { margin: 0; font-size: 14px; }
+.nca-check { display: flex; align-items: center; gap: 6px; }
+/* district zones only with a map image */
+.no-zones > :is(.nca-dlabel, .nca-mark) { display: none; }
+.nca-edit .nca-clear { flex: 0 0 auto; width: 26px; height: 24px; min-height: 0; margin: 0 0 0 4px; padding: 0; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+.nca-edit .nca-clear i { margin: 0; font-size: 12px; }
+.nca-edit .stacked > label { display: flex; align-items: center; justify-content: space-between; }
+.nca-iconprev { flex: 0 0 24px; text-align: center; color: var(--n-gold); }
