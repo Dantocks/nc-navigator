@@ -1,4 +1,4 @@
-# NC Navigator 0.7.4
+# NC Navigator 0.7.5
 
 An interactive city map window for **Foundry VTT V13**, for use with Cyberpunk RED – on **a map image you bring yourself**. Made for the map of the free *Night City Atlas* DLC by R. Talsorian Games.
 
@@ -40,7 +40,7 @@ Only use map images you are allowed to use, and only share them where you may.
 - **Shared marks (live):** a click on a place marks it for everybody, in the user's colour; another click removes the mark (players need a GM online to remove other users' marks)
 - **Markers for everybody:** "I am here", "We are here" and any number of pins, with own name and symbol
 - **Journal and Battlemap:** link a journal (or a page) and a scene to every place – GM right-click links, left-click opens
-- **Routes:** distance and travel times on foot, by motorcycle, car, AV and – between two stations – by train; show a route to all players
+- **Routes:** distance and travel times on foot, by motorcycle, car, AV and – between two stations – by train; show a route to all players. **Route to** without a start: the next click on the map is the start (or your *I am here* marker)
 - **Transit lines (NCART):** load your own lines from an SVG file, show and hide them, with stations as places (see below)
 - **Ping:** middle mouse pings the point for everybody who has the map open; Shift + middle mouse also centres their map on it
 - **Hover highlight:** resting the mouse on a marked place or a marker makes it blink for everybody
@@ -58,7 +58,7 @@ In Foundry: **Add-on Modules → Install Module**, paste this link into **Manife
 https://github.com/Dantocks/nc-navigator/releases/latest/download/module.json
 ```
 
-Or by hand: unzip `nc-navigator_v0.7.4.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
+Or by hand: unzip `nc-navigator_v0.7.5.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
 
 ## Save and load
 Eight buttons for the GM at the bottom of the overview in the side panel:

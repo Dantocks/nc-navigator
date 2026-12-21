@@ -8,7 +8,7 @@ import {cleanTransit, loadTransit, saveTransit, changeLine, lineColor, shapeColo
 import {railRoute, clearRail} from "./rail.js";
 
 const MOD = "nc-navigator";
-const VERSION = "0.7.4";
+const VERSION = "0.7.5";
 // the map in map units: always 4000 wide, the height follows the proportions of the GM's image (see setMapSize)
 const IMG = {w: 4000, h: 3000};
 // numbered places, categories and the names of the districts come from a POI file or the GM (world setting "data")
@@ -1127,7 +1127,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   setMode(mode, data = null) {
     if (!this.el) return;
     this.mode = mode; this.modeData = data;
-    const hints = {routeFrom: "Route: click the START (a place or any point) – Esc cancels", routeTo: "Route: now click the DESTINATION – Esc cancels",
+    const hints = {routeFrom: this.route?.to && !this.route.from ? "Route: now click the START (a place or any point) – Esc cancels" : "Route: click the START (a place or any point) – Esc cancels", routeTo: "Route: now click the DESTINATION – Esc cancels",
       me: "Click where you are – Esc cancels", we: "Click where your crew is – Esc cancels", pin: "Click the location to mark – Esc cancels", add: "Click where the new place is – Esc cancels",
       move: "Click the new position of the place – Esc cancels", movePoint: "Click the new position of the marker – Esc cancels"};
     this.el.hint.hidden = !mode; this.el.hint.textContent = hints[mode] ?? "";
@@ -1160,6 +1160,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       return k ? this.selectDistrict(k) : undefined;
     }
     const pt = this.pointOf(place, ev), mode = this.mode, modeData = this.modeData;   // setMode(null) clears modeData
+    if (mode === "routeFrom" && this.route?.to && !this.route.from) { this.setMode(null); return this.setRoute(pt, this.route.to); }   // the destination came first
     if (mode === "routeFrom") { this.route = {from: pt, to: null, uid: game.user.id}; this.drawRoute(); return this.setMode("routeTo"); }
     if (mode === "routeTo") { this.setMode(null); return this.setRoute(this.route?.from, pt); }
     this.setMode(null);
@@ -1232,7 +1233,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       const a = e.target.closest("[data-m]")?.dataset.m; if (!a) return;
       this.closeMenu();
       if (a === "routeFrom") { this.setRoute(pt, this.route?.to ?? null); if (!this.route?.to) this.setMode("routeTo"); }
-      else if (a === "routeTo") this.setRoute(this.route?.from ?? this.defaultStart(), pt);
+      else if (a === "routeTo") this.routeTo(pt);
       else if (POINT_TYPES[a]) this.placePoint(a, pt);
       else if (a === "add") this.editPlace(null, pt);
       else if (a.startsWith("line:")) this.go({type: "line", id: a.slice(5)});
@@ -1249,9 +1250,14 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   /** a route "to here" without a start: from my "I am here", else my "We are here" */
   defaultStart() {
     const list = pointsOf(game.user), me = list.find(p => p.type === "me") ?? list.find(p => p.type === "we");
-    if (me) return {x: me.x, y: me.y, label: pointName(game.user, me)};
-    notify("Choose a start: right-click a place → Route from here.", "warn");
-    return null;
+    return me ? {x: me.x, y: me.y, label: pointName(game.user, me)} : null;
+  }
+  /** "Route to": from the start that is set or my marker – otherwise the next click on the map is the start */
+  routeTo(pt) {
+    const from = this.route?.from ?? this.defaultStart();
+    if (from) return this.setRoute(from, pt);
+    this.route = {from: null, to: pt, uid: game.user.id}; this.drawRoute();
+    this.setMode("routeFrom");
   }
 
   // ---------- route ----------
@@ -1765,7 +1771,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       const pt = {x: hit.p.x, y: hit.p.y, label: pointName(hit.u, hit.p)}, a = t.dataset.pt;
       if (a === "center") return this.centerOn(pt.x, pt.y, Math.max(this.view.s, this.fitScale() * 3));
       if (a === "from") { this.setRoute(pt, this.route?.to ?? null); if (!this.route?.to) this.setMode("routeTo"); return; }
-      if (a === "to") return this.setRoute(this.route?.from ?? this.defaultStart(), pt);
+      if (a === "to") return this.routeTo(pt);
       if (a === "save") return patchPoint(hit.p.id, {name: this.el.panel.querySelector("[name=pname]").value.trim()});
       if (a === "move") return this.setMode("movePoint", hit.p.id);
       if (a === "remove") { this.back(); return removePoint(hit.p.id); }
@@ -1783,7 +1789,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     const pt = this.pointOf(x);
     if (a === "center") this.centerOn(x.x, x.y, Math.max(this.view.s, this.fitScale() * 3));
     else if (a === "from") { this.setRoute(pt, this.route?.to ?? null); if (!this.route?.to) this.setMode("routeTo"); }
-    else if (a === "to") this.setRoute(this.route?.from ?? this.defaultStart(), pt);
+    else if (a === "to") this.routeTo(pt);
     else if (POINT_TYPES[a]) this.placePoint(a, pt);
     else if (a === "unpin") unmarkAll("place", x.id);
     else if (a === "edit") this.editPlace(x);
