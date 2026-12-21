@@ -13,14 +13,14 @@ const text = v => typeof v === "string" ? v.trim().slice(0, 100) : "";
 const round = v => Number(v.toPrecision(9));
 
 /** the world setting "transit": lines with shapes (path data + matrix onto the map, 0–1 in both directions) and stations (0–1); ratio: width / height of the drawing.
- *  src: name of the layer in the file; name, desc and tint (own colour, empty = as drawn) can be edited in the map */
+ *  src: name of the layer in the file; name, desc, tint (own colour, empty = as drawn) and ride (routes may use it) can be edited in the map */
 export function cleanTransit(v) {
   const ids = new Set(), idOf = (id, i) => { const k = typeof id === "string" && KEY.test(id) && !ids.has(id) ? id : `t${i}`; ids.add(k); return k; };
   return {ratio: num(v?.ratio) && v.ratio > 0.05 && v.ratio < 20 ? v.ratio : 0.647, lines: list(v?.lines, MAX.lines, (x, i) => {
     const shapes = list(x.shapes, MAX.shapes, s => typeof s.d !== "string" || s.d.length > MAX.d || !PATH.test(s.d) || !Array.isArray(s.m) || s.m.length !== 6 || !s.m.every(num) ? null
       : {d: s.d, m: s.m, fill: HEX.test(s.fill) ? s.fill : "", stroke: HEX.test(s.stroke) ? s.stroke : "", w: num(s.w) && s.w > 0 ? s.w : 1});
     return !shapes.length ? null : {id: idOf(x.id, i), name: text(x.name) || `Line ${i + 1}`, src: text(x.src) || text(x.name), desc: typeof x.desc === "string" ? x.desc.slice(0, 20000) : "",
-      color: HEX.test(x.color) ? x.color : "#ffffff", tint: HEX.test(x.tint) ? x.tint : "", shapes,
+      color: HEX.test(x.color) ? x.color : "#ffffff", tint: HEX.test(x.tint) ? x.tint : "", ride: x.ride !== false, shapes,
       stations: list(x.stations, MAX.stations, s => !num(s.x) || !num(s.y) || s.x < 0 || s.x > 1 || s.y < 0 || s.y > 1 ? null : {name: text(s.name), x: s.x, y: s.y})};
   })};
 }
@@ -174,7 +174,7 @@ export async function loadTransit(file = null, ratio = 0, districtAt = () => nul
     const old = current().lines;
     t.lines = t.lines.map(l => {
       const o = old.find(x => x.src === l.src);
-      return o ? {...l, id: o.id, name: o.name, desc: o.desc || l.desc, tint: o.tint} : {...l, id: foundry.utils.randomID(12)};
+      return o ? {...l, id: o.id, name: o.name, desc: o.desc || l.desc, tint: o.tint, ride: o.ride} : {...l, id: foundry.utils.randomID(12)};
     });
     const n = await addStations(t.lines, districtAt);
     await game.settings.set(MOD, "transit", {...t, lines: t.lines.map(l => ({...l, stations: []}))});

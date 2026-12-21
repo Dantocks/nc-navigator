@@ -59,6 +59,7 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-route polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .nca-route-glow { stroke: var(--rc, #00f0ff); stroke-opacity: .35; }
 .nca-route-line { stroke: var(--rc, #00f0ff); }
+.nca-route-change { r: calc(8px * var(--inv)); fill: #000; stroke: #fff; stroke-width: calc(3px * var(--inv)); }
 .nca-route-air { stroke: var(--rc, #00f0ff); stroke-dasharray: 8 8; opacity: .7; }
 .nca-layer { position: absolute; inset: 0; pointer-events: none; }
 .nca-layer > * { pointer-events: auto; }
@@ -67,7 +68,7 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-transit path { stroke-linejoin: round; }
 .nca-transit g[data-line] { opacity: 0; transition: opacity .15s; }
 .nca-transit g[data-line]:is(.is-shown, .is-hover) { opacity: 1; }
-.nca-transit g.is-hover { filter: brightness(1.2) drop-shadow(0 0 calc(4px * var(--inv)) var(--tc)); }
+.nca-transit g.is-hover { filter: brightness(calc(1 + 0.2 * var(--hf, 1))) drop-shadow(0 0 calc(4px * var(--inv) * var(--hf, 1)) var(--tc)); }
 /* stations: places on a line, small dots in its colours, only visible together with it */
 .nca-stop { position: absolute; width: 14px; height: 14px; box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; background: var(--tc); box-shadow: 0 0 0 2px #000; cursor: pointer; z-index: 1; transform: translate(-50%, -50%) scale(var(--inv)); }
 .nca-stop.is-off:not(.is-on, .is-sel, .is-marked, .is-blink) { display: none; }
@@ -77,6 +78,8 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-stop.is-hidden { opacity: .55; }
 .nca-stop.is-dim { opacity: .35; }
 .nca-stop.is-blink { box-shadow: 0 0 0 2px #000, 0 0 12px 6px var(--bc, #00f0ff); animation: nca-blink .6s ease-in-out infinite; z-index: 3; }
+.nca-transit g.is-marked { filter: drop-shadow(0 0 calc(3px * var(--inv)) #000) drop-shadow(0 0 calc(7px * var(--inv)) var(--mc)); }
+.nca-ldot { display: inline-block; width: 8px; height: 8px; margin-right: 3px; border-radius: 50%; }
 .nca-transit g.is-blink { animation: nca-blink .6s ease-in-out infinite; }
 .nca-eye { flex: 0 0 20px; text-align: center; font-size: 12px; color: var(--n-muted); }
 .nca-eye:hover { color: var(--n-text); }
@@ -86,9 +89,9 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 /* district areas */
 .nca-districts { position: absolute; left: 0; top: 0; overflow: visible; }
 .nca-districts path { fill: var(--dc); fill-opacity: 0; stroke: var(--dc); stroke-opacity: 0; stroke-linejoin: round; pointer-events: fill; cursor: pointer; transition: fill-opacity .15s; }
-.nca-districts path.is-hover { fill-opacity: .12; stroke-opacity: .8; }
-.nca-districts.show-all path { fill-opacity: .22; stroke-opacity: .55; }
-.nca-districts path.is-on { fill-opacity: .34; stroke-opacity: 1; }
+.nca-districts path.is-hover { fill-opacity: calc(0.12 * var(--hf, 1)); stroke-opacity: .8; }
+.nca-districts.show-all path { fill-opacity: calc(0.22 * var(--zf, 1)); stroke-opacity: .55; }
+.nca-districts path.is-on { fill-opacity: calc(0.34 * var(--zf, 1)); stroke-opacity: 1; }
 .nca-viewport.is-picking .nca-districts path { cursor: crosshair; }
 .nca-dlabel { position: absolute; transform: translate(-50%, -50%) scale(var(--inv)); pointer-events: none !important; white-space: nowrap;
   padding: 1px 6px; font-size: 12px; font-weight: bold; color: #fff; background: rgba(0,0,0,.7); border-left: 4px solid var(--dc); border-radius: 3px; }
@@ -128,6 +131,10 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-rb-head button { flex: 0 0 auto; width: 26px; height: 24px; padding: 0; margin: 0; color: var(--n-text); background: var(--n-card); border: 1px solid var(--n-border); }
 .nca-rb-dist { margin-top: 4px; }
 .nca-rb-times { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; color: var(--n-teal); }
+.nca-rb-times .is-on { font-weight: bold; text-decoration: underline; text-underline-offset: 3px; }
+.nca-rb-legs { margin-top: 4px; font-size: 12px; }
+.nca-rb-legs .nca-swatch { display: inline-block; vertical-align: -1px; }
+.nca-rb-legs small { color: var(--n-muted); }
 .nca-rb-districts { margin-top: 4px; font-size: 11px; color: var(--n-muted); }
 .nca-rb-districts .is-danger { color: var(--n-warn); font-weight: bold; }
 .nca-rb-warn { margin-top: 4px; font-size: 12px; color: var(--n-warn); }
@@ -161,9 +168,9 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-dlabel span { display: none; }
 .nca-stage.is-near .nca-dlabel span { display: inline; }
 /* v0.3: shared district marks + tabs */
-.nca-districts path.is-marked { fill-opacity: .3; stroke-opacity: 1; }
+.nca-districts path.is-marked { fill-opacity: calc(0.3 * var(--zf, 1)); stroke-opacity: 1; }
 .nca-districts path.is-on { fill-opacity: 0; stroke-opacity: 1; stroke-dasharray: 10 6; }
-.nca-districts path.is-on.is-marked { fill-opacity: .4; stroke-dasharray: none; }
+.nca-districts path.is-on.is-marked { fill-opacity: calc(0.4 * var(--zf, 1)); stroke-dasharray: none; }
 .nca-mark { position: absolute; transform: translate(-50%, -50%) scale(var(--inv)); pointer-events: none !important; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .nca-mark-name { padding: 1px 7px; font-size: 13px; font-weight: bold; white-space: nowrap; color: #fff; background: rgba(0,0,0,.78); border-left: 4px solid var(--dc); border-radius: 3px; }
 .nca-mark-name b { color: var(--dc); }
@@ -207,7 +214,7 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-linkrow button { flex: 1 1 0 !important; padding: 3px 4px; font-size: 12px; }
 /* v0.6.1: hover in the side panel → blink on the map */
 @keyframes nca-blink { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
-@keyframes nca-blink-fill { 0%, 100% { fill-opacity: .55; stroke-opacity: 1; } 50% { fill-opacity: .08; stroke-opacity: .3; } }
+@keyframes nca-blink-fill { 0%, 100% { fill-opacity: calc(0.55 * var(--zf, 1)); stroke-opacity: 1; } 50% { fill-opacity: calc(0.08 * var(--zf, 1)); stroke-opacity: .3; } }
 .nca-hit.is-blink { outline: 3px solid #fff; box-shadow: 0 0 16px 6px var(--bc, #00f0ff); animation: nca-blink .6s ease-in-out infinite; z-index: 3; }
 .nca-pin.is-blink, .nca-pt.is-blink { animation: nca-blink .6s ease-in-out infinite; z-index: 3; }
 .nca-districts path.is-blink { animation: nca-blink-fill .6s ease-in-out infinite; }
@@ -242,7 +249,7 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-chip.active :is(i, b) { color: var(--n-win) !important; }
 .nca-tab { border-bottom: 3px solid var(--dc, var(--n-border)) !important; }
 .nca-tab.active { color: var(--n-text) !important; background: var(--n-hover) !important; border-color: var(--dc, var(--n-gold)) !important; }
-.nca-actions button.nca-markloc.is-on, .nca-pt-icons button.active { color: var(--n-win) !important; background: var(--n-teal) !important; border-color: var(--n-teal) !important; }
+.nca-actions button.nca-markloc.is-on, .nca-pt-icons button.active, .nca-rb-head button.active { color: var(--n-win) !important; background: var(--n-teal) !important; border-color: var(--n-teal) !important; }
 /* v0.9.14: toolbar – Reset | Show to Players | tools, with icon and short label; zoom at the bottom right */
 .nca-map { container-type: inline-size; }
 .nca-tools { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
@@ -361,3 +368,25 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-edit .nca-clear i { margin: 0; font-size: 12px; }
 .nca-edit .stacked > label { display: flex; align-items: center; justify-content: space-between; }
 .nca-iconprev { flex: 0 0 24px; text-align: center; color: var(--n-gold); }
+
+/* v0.7: module settings in sections that open and close (as in Combat HUD dX); district colours in one list */
+section[data-category="nc-navigator"]:has(> .nca-set-group) { gap: 8px; }
+.nca-set-group { flex: none; margin: 0; border: 1px solid color-mix(in srgb, currentColor 28%, transparent); border-radius: 4px; }
+.nca-set-group[hidden] { display: none; }
+.nca-set-group > summary { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 12px; cursor: pointer; list-style: none; background: color-mix(in srgb, currentColor 8%, transparent); }
+.nca-set-group > summary::-webkit-details-marker { display: none; }
+.nca-set-group > summary:hover, .nca-set-group[open] > summary { background: color-mix(in srgb, currentColor 15%, transparent); }
+.nca-set-group > summary > .nca-set-icon { flex: 0 0 24px; width: 24px; font-size: 16px; text-align: center; }
+.nca-set-group > summary > strong { flex: none; font-size: 15px; }
+.nca-set-group > summary > small { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; opacity: .7; text-align: right; }
+.nca-set-group > summary > .nca-set-arrow { flex: none; transition: transform .15s; }
+.nca-set-group[open] > summary > .nca-set-arrow { transform: rotate(180deg); }
+.nca-set-group > .form-group { margin: 0; padding: 10px 12px; border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+.nca-set-group > .form-group[hidden] { display: none; }
+.nca-colors { display: flex; flex-direction: column; gap: 3px; max-height: 60vh; overflow-y: auto; padding-right: 4px; }
+.nca-colors .notes { margin: 0 0 6px; }
+.nca-colrow { display: flex; align-items: center; gap: 8px; }
+.nca-colrow .nca-code { flex: 0 0 26px; text-align: center; border-radius: 3px; font-weight: bold; }
+.nca-colname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nca-colrow input[type=color] { flex: 0 0 48px; height: 24px; padding: 0; border: none; background: none; }
+.nca-colreset { flex: 0 0 26px; width: 26px; height: 24px; margin: 0; padding: 0; }

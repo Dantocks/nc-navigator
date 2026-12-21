@@ -160,6 +160,15 @@ export async function changeDistrict(k, patch) {
   const d = cleanData(get("data")), now = districtsOf(d).districts[k]; if (!now) return;
   await set("data", {...d, districts: {...d.districts, [k]: {...now, ...patch}}});
 }
+/** GM: the colours of several districts at once ({A: "#ff0000", …}) */
+export async function changeDistrictColors(colors) {
+  if (!game.user.isGM) return;
+  const d = cleanData(get("data")), all = districtsOf(d).districts, out = {...d.districts};
+  for (const [k, c] of Object.entries(colors)) if (all[k] && COLOR.test(c)) out[k] = {...all[k], ...out[k], color: c};
+  await set("data", {...d, districts: out});
+}
+/** the colour a district zone has in the module itself, "" for districts that came with a POI file */
+export const moduleColor = k => DEFAULT_DISTRICTS[k]?.color ?? "";
 /** delete name and texts of a district; zone, letter, colour and links stay */
 export const clearDistrict = k => changeDistrict(k, NO_TEXTS);
 /** Module Settings → Delete all POIs: every place with its links goes, on request the names and texts of the districts as well; their zones, map and categories stay */

@@ -1,4 +1,4 @@
-# NC Navigator 0.5.1
+# NC Navigator 0.7.4
 
 An interactive city map window for **Foundry VTT V13**, for use with Cyberpunk RED – on **a map image you bring yourself**. Made for the map of the free *Night City Atlas* DLC by R. Talsorian Games.
 
@@ -40,12 +40,12 @@ Only use map images you are allowed to use, and only share them where you may.
 - **Shared marks (live):** a click on a place marks it for everybody, in the user's colour; another click removes the mark (players need a GM online to remove other users' marks)
 - **Markers for everybody:** "I am here", "We are here" and any number of pins, with own name and symbol
 - **Journal and Battlemap:** link a journal (or a page) and a scene to every place – GM right-click links, left-click opens
-- **Routes:** distance and travel times on foot, by motorcycle, car and AV; show a route to all players
+- **Routes:** distance and travel times on foot, by motorcycle, car, AV and – between two stations – by train; show a route to all players
 - **Transit lines (NCART):** load your own lines from an SVG file, show and hide them, with stations as places (see below)
 - **Ping:** middle mouse pings the point for everybody who has the map open; Shift + middle mouse also centres their map on it
 - **Hover highlight:** resting the mouse on a marked place or a marker makes it blink for everybody
 - **Show to Players** (GM): opens the map for all players with the current view, selection, transit lines and route; **Close for Players** closes it again
-- **Reset / Reset All:** removes marks and markers
+- **Reset / Reset All:** Reset removes the marks and markers of the players, Reset All those of the GM as well
 
 ![District card with categories, places, journal and battlemap buttons](https://raw.githubusercontent.com/Dantocks/nc-navigator/main/docs/district.webp)
 
@@ -58,7 +58,7 @@ In Foundry: **Add-on Modules → Install Module**, paste this link into **Manife
 https://github.com/Dantocks/nc-navigator/releases/latest/download/module.json
 ```
 
-Or by hand: unzip `nc-navigator_v0.5.1.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
+Or by hand: unzip `nc-navigator_v0.7.4.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
 
 ## Save and load
 Eight buttons for the GM at the bottom of the overview in the side panel:
@@ -95,14 +95,21 @@ The district zones on the map react as soon as map image and street map are load
 Both ask first. Deleted places only come back from a saved POI file.
 
 ## Settings
-| Setting | What it does |
-|---|---|
-| **Map image** | Your map. Everybody sees the image chosen here. |
-| **Street map for routes** | Needed for the routes and to make the map active, see below. |
-| **Hover highlight delay** | How long the mouse has to rest before something blinks for everybody (0–2 s). |
-| **Map width (km)** | The scale, for distances and travel times (default 10 km). |
-| **Remove current map** | Button: removes map image and street map from this world – places, districts and transit lines stay. |
-| **Delete all POIs** | Button: deletes all places with their texts and links, on request names and texts of the districts as well – zones and map stay. |
+The settings are grouped in four sections that open and close; each user's open sections are remembered, and the search opens the sections with hits.
+
+| Section | Setting | What it does |
+|---|---|---|
+| **Map** | **Map image** | Your map. Everybody sees the image chosen here. |
+| | **Street map** | Needed for the routes and to make the map active, see below. |
+| | **Transit lines** | Button: loads NCART or other lines from an SVG file, the same as *Load Transit Lines* in the map menu. |
+| | **Map width (km)** | The scale, for distances and travel times (default 10 km). |
+| **Display** | **District zone strength** | How strongly the district zones are filled, for every user on their own screen (0–200 %, 0 = only outlines). |
+| | **Hover strength** | How strongly a zone is filled (the outline stays) and a transit line glows under the mouse, for every user on their own screen (0–300 %). |
+| | **Blink delay** | How long the mouse has to rest before something blinks for everybody (0–2 s). |
+| | **District colours** | Button: the colours of all districts in one list, each with a button back to the module's colour. |
+| **Trains** | **Train speed, Train stop, Change of trains** | For the travel times by train, see below. |
+| **Remove** | **Remove map** | Button: removes map image and street map from this world – places, districts and transit lines stay. |
+| | **Delete POIs** | Button: deletes all places with their texts and links, on request names and texts of the districts as well – zones and map stay. |
 
 Both buttons ask first and offer to save before removing.
 
@@ -120,7 +127,7 @@ Paint bridges white. About 1000–2000 px on the long side is enough; larger ima
 ## Transit lines (NCART)
 The module contains **no lines and no stations** – you load them from an SVG file, for example one you drew in Inkscape. After loading, they work like the districts: a line appears when the mouse is on it – on the map or in the list in the side panel. The button **NCART** in the toolbar shows all lines permanently, the eye in the list only that one. Resting the mouse on a line makes it blink – for everybody if you have switched the line on, otherwise only for you.
 
-A click on a line opens its card with description, stations, journal and battlemap. The GM can **Edit** name, colour and description there. If you load a changed SVG later, lines with the same layer name keep what you wrote. **Save POIs** saves the lines with all texts, stations and links, so one file is enough to pass everything on to another world. **Save Transit Lines** saves only the drawing, for editing it further in Inkscape. **Show to Players** passes on what you see.
+A click on a line – on the map or in the list – marks it for everybody and opens its card with description, stations, journal and battlemap; a marked line stays visible in the colour of who marked it and gets a tab at the top of the side panel, like a district (right-click on the tab: unmark). A line that lights up under the mouse takes the click, not the district below it. Another click removes the mark, **Reset** removes all. The GM can **Edit** name, colour and description there. If you load a changed SVG later, lines with the same layer name keep what you wrote. **Save POIs** saves the lines with all texts, stations and links, so one file is enough to pass everything on to another world. **Save Transit Lines** saves only the drawing, for editing it further in Inkscape. **Show to Players** passes on what you see.
 
 **Stations are ordinary places** that belong to one or more lines: with description, GM notes, journal, battlemap, search, marks and routes. They appear as small dots in the colours of their lines, together with the line.
 - **New station:** open the card of a line → **Add station** → click the map. If you click an existing station, it becomes a stop of this line as well.
@@ -132,7 +139,12 @@ This is how the SVG has to look:
 - **Stations** are optional: circles in the layer of their line become places when you load the file. The name of the object (Inkscape: *Object Properties → Label*) is the name of the station.
 - **The position** comes from the map picture in the drawing, if there is one: put your map image into a layer of its own and draw on top of it. The picture itself is not loaded. Without a picture the page has to show the same section as your map.
 
-The lines are for display only, routes do not use them yet.
+### Routes by train
+Plan a route from one station to another. The route box then lists the travel time by train next to the others, and the **train button** switches the map between the way over the streets and the way by train. The box shows every line of the ride, the number of stops and where to change.
+- **Nothing to set up:** the module follows the drawn lines and finds out the order of the stations by itself. You can change trains at every station that belongs to several lines.
+- **Lines without passengers**, for example freight: open the line → **Edit** → untick *Passengers can ride this line*.
+- **Speed, stop and change times** are in the module settings (60 km/h, 1 minute per stop, 4 minutes per change to start with).
+- A shared route opens with the view you are looking at.
 
 ## Credits
 - **Verlierboy** ([samroaleksej-bit on GitHub](https://github.com/samroaleksej-bit)) – author of [Night City · Interactive Map](https://github.com/samroaleksej-bit/night-city-map), the inspiration for this module: the interactive city map in its own window, the "We are here" marker and the travel times on routes come from there.
