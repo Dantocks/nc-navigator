@@ -12,6 +12,7 @@ nc-navigator_*
 *.jpeg
 *.avif
 *.gif
+*.svg
 !docs/*.webp
 
 # internal notes

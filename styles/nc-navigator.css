@@ -62,6 +62,27 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-route-air { stroke: var(--rc, #00f0ff); stroke-dasharray: 8 8; opacity: .7; }
 .nca-layer { position: absolute; inset: 0; pointer-events: none; }
 .nca-layer > * { pointer-events: auto; }
+/* transit lines: colours come from the GM's file */
+.nca-transit { position: absolute; left: 0; top: 0; overflow: hidden; pointer-events: none; }
+.nca-transit path { stroke-linejoin: round; }
+.nca-transit g[data-line] { opacity: 0; transition: opacity .15s; }
+.nca-transit g[data-line]:is(.is-shown, .is-hover) { opacity: 1; }
+.nca-transit g.is-hover { filter: brightness(1.2) drop-shadow(0 0 calc(4px * var(--inv)) var(--tc)); }
+/* stations: places on a line, small dots in its colours, only visible together with it */
+.nca-stop { position: absolute; width: 14px; height: 14px; box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; background: var(--tc); box-shadow: 0 0 0 2px #000; cursor: pointer; z-index: 1; transform: translate(-50%, -50%) scale(var(--inv)); }
+.nca-stop.is-off:not(.is-on, .is-sel, .is-marked, .is-blink) { display: none; }
+.nca-stop:hover { box-shadow: 0 0 0 2px #000, 0 0 10px 4px #fff; }
+.nca-stop.is-sel { box-shadow: 0 0 0 2px #000, 0 0 0 5px #00f0ff; z-index: 2; }
+.nca-stop.is-marked { box-shadow: 0 0 0 2px #000, 0 0 0 5px var(--mc); }
+.nca-stop.is-hidden { opacity: .55; }
+.nca-stop.is-dim { opacity: .35; }
+.nca-stop.is-blink { box-shadow: 0 0 0 2px #000, 0 0 12px 6px var(--bc, #00f0ff); animation: nca-blink .6s ease-in-out infinite; z-index: 3; }
+.nca-transit g.is-blink { animation: nca-blink .6s ease-in-out infinite; }
+.nca-eye { flex: 0 0 20px; text-align: center; font-size: 12px; color: var(--n-muted); }
+.nca-eye:hover { color: var(--n-text); }
+.nca.is-collapsed .nca-eye { display: none; }
+.nca-eye.fa-eye { color: var(--n-teal); }
+.nca-hover-part + .nca-hover-part { margin-left: 12px; }
 /* district areas */
 .nca-districts { position: absolute; left: 0; top: 0; overflow: visible; }
 .nca-districts path { fill: var(--dc); fill-opacity: 0; stroke: var(--dc); stroke-opacity: 0; stroke-linejoin: round; pointer-events: fill; cursor: pointer; transition: fill-opacity .15s; }

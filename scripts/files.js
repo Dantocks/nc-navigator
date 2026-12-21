@@ -1,7 +1,8 @@
-// NC Navigator – Save / Load POIs (places and districts, one .json file), Save / Load Map and Street Map (image files).
+// NC Navigator – Save / Load POIs (places, districts and transit lines, one .json file), Save / Load Map and Street Map (image files).
 // Loaded files may come from other people: everything is checked and cleaned before it is stored.
 import {CATEGORIES as DEFAULT_CATEGORIES, DISTRICTS as DEFAULT_DISTRICTS, DISTRICT_PATHS as DEFAULT_PATHS} from "./data.js";
 import {Dialog} from "./dialog.js";
+import {cleanTransit, mergeTransit} from "./transit.js";
 
 const MOD = "nc-navigator";
 const DIR = "nc-navigator";                 // folder in Foundry's Data for loaded map images – survives module updates
@@ -17,6 +18,8 @@ const KEY = /^[A-Za-z0-9_-]{1,32}$/, ICON = /^[a-z0-9-]{1,40}$/, COLOR = /^#[0-9
 const pos = v => typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : null;
 const entries = (v, fn) => Object.fromEntries(Object.entries(isObj(v) ? v : {}).filter(([k]) => KEY.test(k) && k !== "__proto__").map(([k, x]) => [k, fn(x, k)]).filter(([, x]) => x !== null));
 const keys = v => (Array.isArray(v) ? v : []).filter(k => typeof k === "string" && KEY.test(k));
+/** the transit lines a place is a station of */
+const lineKeys = x => { const k = keys(x.lines); return k.length ? {lines: k} : {}; };
 const list = (v, fn) => (Array.isArray(v) ? v : []).filter(isObj).map(fn).filter(Boolean);
 
 /** the world setting "data": numbered places, categories, districts and their areas – all from a POI file */
@@ -26,7 +29,7 @@ export function cleanData(d) {
     color: COLOR.test(x.color) ? x.color : "#c4a062", label: [pos(x.label?.[0]) ?? 0.5, pos(x.label?.[1]) ?? 0.5]});
   return {
     places: list(d?.places, x => !KEY.test(str(x.code)) || pos(x.x) === null || pos(x.y) === null ? null
-      : {code: x.code, district: KEY.test(str(x.district)) ? x.district : "", cats: keys(x.cats), name: str(x.name), desc: str(x.desc), x: pos(x.x), y: pos(x.y)}),
+      : {code: x.code, district: KEY.test(str(x.district)) ? x.district : "", cats: keys(x.cats), name: str(x.name), desc: str(x.desc), ...lineKeys(x), x: pos(x.x), y: pos(x.y)}),
     districts,
     districtPaths: entries(d?.districtPaths, (x, k) => districts[k] && PATH.test(str(x)) ? x : null),
     categories: entries(d?.categories, x => isObj(x) && str(x.label) ? {label: x.label, icon: ICON.test(x.icon) ? x.icon : "circle"} : null),
@@ -48,17 +51,17 @@ const mergeDistricts = (old, add) => ({...old, ...Object.fromEntries(Object.entr
 const okId = v => typeof v === "string" && v.length > 0 && v.length <= 100;
 const cleanOwn = v => list(v, x => !okId(x.id) || pos(x.x) === null || pos(x.y) === null ? null
   : {id: x.id, name: str(x.name), desc: str(x.desc), notes: str(x.notes), hidden: !!x.hidden, icon: ICON.test(x.icon) ? x.icon : "location-dot",
-    color: COLOR.test(x.color) ? x.color : "#ffd400", cats: keys(x.cats), district: KEY.test(str(x.district)) ? x.district : "", x: pos(x.x), y: pos(x.y)});
+    color: COLOR.test(x.color) ? x.color : "#ffd400", cats: keys(x.cats), district: KEY.test(str(x.district)) ? x.district : "", ...lineKeys(x), x: pos(x.x), y: pos(x.y)});
 const cleanEdits = v => entries(v, x => !isObj(x) ? null : {
   ...(typeof x.name === "string" ? {name: x.name} : {}), ...(typeof x.desc === "string" ? {desc: x.desc} : {}), ...(typeof x.notes === "string" ? {notes: x.notes} : {}),
-  ...(typeof x.hidden === "boolean" ? {hidden: x.hidden} : {}), ...(Array.isArray(x.cats) ? {cats: keys(x.cats)} : {})});
-/** the links of the kind that stays ("district" / "place") */
+  ...(typeof x.hidden === "boolean" ? {hidden: x.hidden} : {}), ...(Array.isArray(x.cats) ? {cats: keys(x.cats)} : {}), ...(Array.isArray(x.lines) ? {lines: keys(x.lines)} : {})});
+/** the links of one kind ("district" / "place" / "line") */
 const linksOf = (v, kind) => Object.fromEntries(Object.entries(v ?? {}).filter(([k]) => k.startsWith(`${kind}:`)));
 /** journal / scene links: only those that exist in this world */
 function cleanLinks(v) {
   const out = {}; let lost = 0;
   for (const [k, uuid] of Object.entries(isObj(v) ? v : {})) {
-    if (!/^(place|district):.{1,100}$/.test(k) || typeof uuid !== "string") continue;
+    if (!/^(place|district|line):.{1,100}$/.test(k) || typeof uuid !== "string") continue;
     let doc = null; try { doc = fromUuidSync(uuid); } catch { /* not a valid link */ }
     if (doc) out[k] = uuid; else lost++;
   }
@@ -67,10 +70,10 @@ function cleanLinks(v) {
 
 // ------------------------------------------------------------------ helpers
 const get = k => game.settings.get(MOD, k), set = (k, v) => game.settings.set(MOD, k, v);
-const say = (msg, type = "info") => ui.notifications[type](`NC Navigator: ${msg}`);
-const stamp = () => new Date().toISOString().slice(0, 10);
+export const say = (msg, type = "info") => ui.notifications[type](`NC Navigator: ${msg}`);
+export const stamp = () => new Date().toISOString().slice(0, 10);
 /** let the GM choose a file; null when cancelled */
-const choose = (accept = ".json,application/json") => new Promise(resolve => {
+export const choose = (accept = ".json,application/json") => new Promise(resolve => {
   const input = document.createElement("input");
   input.type = "file"; input.accept = accept;
   input.addEventListener("change", () => resolve(input.files[0] ?? null));
@@ -87,47 +90,54 @@ async function read(file, type) {
   return d;
 }
 /** a question with buttons: the key of the button, null when closed (the last button is the default: Cancel). form.checked: the checkbox in it */
-const ask = (title, content, buttons, form = null) => new Promise(resolve => new Dialog({title, content, default: Object.keys(buttons).at(-1), close: () => resolve(null),
+export const ask = (title, content, buttons, form = null) => new Promise(resolve => new Dialog({title, content, default: Object.keys(buttons).at(-1), close: () => resolve(null),
   buttons: Object.fromEntries(Object.entries(buttons).map(([k, [icon, label]]) => [k, {icon: `<i class="fas ${icon}"></i>`, label, callback: html => { if (form) Object.assign(form, {checked: !!(html[0] ?? html).querySelector("input[type=checkbox]")?.checked}); resolve(k); }}]))}).render(true));
 
 // ------------------------------------------------------------------ POIs
 export function savePois() {
   if (!game.user.isGM) return false;
-  const data = cleanData(get("data")), {places, categories, noCategories} = data, {districts, districtPaths} = districtsOf(data), c = get("custom") ?? {}, own = c.places ?? [];
+  const data = cleanData(get("data")), {places, categories, noCategories} = data, {districts, districtPaths} = districtsOf(data), c = get("custom") ?? {}, own = c.places ?? [], transit = cleanTransit(get("transit")), nl = transit.lines.length;
   const n = own.length + places.length, nd = Object.keys(districts).length;
-  if (!n && !textCount(districts)) { say("there are no POIs to save yet.", "warn"); return false; }
-  download({type: POIS, format: FORMAT, widthKm: get("mapWidthKm"), places, categories, noCategories, ownPlaces: own, edits: c.edits ?? {}, districts, districtPaths, journals: get("journals") ?? {}, scenes: get("scenes") ?? {}}, `nc-navigator_POIs_${stamp()}.json`);
-  say(`${n} places and ${nd} districts saved.`);
+  if (!n && !nl && !textCount(districts)) { say("there are no POIs to save yet.", "warn"); return false; }
+  download({type: POIS, format: FORMAT, widthKm: get("mapWidthKm"), places, categories, noCategories, ownPlaces: own, edits: c.edits ?? {}, districts, districtPaths, ...(nl ? {transit} : {}), journals: get("journals") ?? {}, scenes: get("scenes") ?? {}}, `nc-navigator_POIs_${stamp()}.json`);
+  say(`${n} places, ${nd} districts${nl ? ` and ${nl} transit lines` : ""} saved.`);
   return true;
 }
 export async function loadPois(file = null) {
   if (!game.user.isGM) return;
   file ??= await choose(); if (!file) return;
   const d = await read(file, POIS); if (!d) return;
-  const data = cleanData(d), own = cleanOwn(d.ownPlaces), edits = cleanEdits(d.edits), journals = cleanLinks(d.journals), scenes = cleanLinks(d.scenes);
+  let own = cleanOwn(d.ownPlaces), edits = cleanEdits(d.edits);
+  const data = cleanData(d), transit = cleanTransit(d.transit), nl = transit.lines.length, journals = cleanLinks(d.journals), scenes = cleanLinks(d.scenes);
   const num = x => Object.keys(x).length, count = data.places.length + own.length, nd = num(data.districts);
-  if (!count && !nd) return say("the file contains no usable places or districts.", "error");
+  if (!count && !nd && !nl) return say("the file contains no usable places, districts or transit lines.", "error");
   const now = () => ({data: cleanData(get("data")), custom: get("custom") ?? {}, journals: get("journals") ?? {}, scenes: get("scenes") ?? {}});
   let old = now();
   const had = old.data.places.length + (old.custom.places?.length ?? 0), hadD = textCount(old.data.districts);
   const how = !had ? "add" : await ask("Load POIs",
-    `<p>The file contains <b>${count} places</b> and <b>${nd} districts</b>. Your map already has ${had} places and ${hadD} districts with texts.</p>
-     <p><b>Add</b> keeps what you have – what is in both is taken from the file. <b>Replace</b> removes your places and district texts first.</p>`,
+    `<p>The file contains <b>${count} places</b>, <b>${nd} districts</b>${nl ? ` and <b>${nl} transit lines</b>` : ""}. Your map already has ${had} places and ${hadD} districts with texts.</p>
+     <p><b>Add</b> keeps what you have – what is in both is taken from the file. <b>Replace</b> removes your places and district texts${nl ? " and your transit lines" : ""} first.</p>`,
     {add: ["fa-plus", "Add"], replace: ["fa-rotate", "Replace"], cancel: ["fa-times", "Cancel"]});
   if (how !== "add" && how !== "replace") return;
   old = now();   // it may have changed while the question was open
   const add = how === "add", join = (a, b, id) => [...a.filter(x => !b.some(y => y[id] === x[id])), ...b];
   const codes = new Set(data.places.map(x => x.code));   // a place from the file comes with its own texts, not with the edits of the old one
   const oldEdits = Object.fromEntries(Object.entries(old.custom.edits ?? {}).filter(([k]) => !codes.has(k)));
+  if (nl) {   // lines first: the stations and links of the file follow them (ids can differ in this world)
+    const m = mergeTransit(cleanTransit(get("transit")), transit, add), to = x => x.lines ? {...x, lines: x.lines.map(id => m.map[id] ?? id)} : x;
+    own = own.map(to); data.places = data.places.map(to); edits = Object.fromEntries(Object.entries(edits).map(([k, x]) => [k, to(x)]));
+    for (const l of [journals, scenes]) l.out = Object.fromEntries(Object.entries(l.out).map(([k, v]) => [k.startsWith("line:") ? `line:${m.map[k.slice(5)] ?? k.slice(5)}` : k, v]));
+    await set("transit", m.transit);
+  }
   await set("custom", !add ? {places: own, edits} : {places: join(old.custom.places ?? [], own, "id"), edits: {...oldEdits, ...edits}});
-  await set("journals", {...(add ? old.journals : {}), ...journals.out});
-  await set("scenes", {...(add ? old.scenes : {}), ...scenes.out});
+  await set("journals", {...(add ? old.journals : linksOf(old.journals, "line")), ...journals.out});
+  await set("scenes", {...(add ? old.scenes : linksOf(old.scenes, "line")), ...scenes.out});
   const categories = {...(had ? categoriesOf(old.data) : old.data.categories), ...categoriesOf(data)};
   await set("data", !add ? data : {places: join(old.data.places, data.places, "code"), categories, noCategories: !Object.keys(categories).length,
     districts: mergeDistricts(old.data.districts, data.districts), districtPaths: {...old.data.districtPaths, ...data.districtPaths}});
   const km = Number(d.widthKm); if ((!had || !add) && km >= 2 && km <= 60) await set("mapWidthKm", km);
   const lost = journals.lost + scenes.lost;
-  say(`${count} places and ${nd} districts loaded.`);
+  say(`${count} places, ${nd} districts${nl ? ` and ${nl} transit lines` : ""} loaded.`);
   if (lost) say(`${lost} journal / battlemap links were left out – they do not exist in this world.`, "warn");
 }
 /** delete one place for good – an own one or a numbered one from a POI file – with its edits and links */
@@ -166,7 +176,7 @@ export async function removePois() {
   if (how === "save" && !savePois()) return;   // not saved – nothing is deleted
   d = cleanData(get("data"));
   const all = form.checked;
-  await set("journals", all ? {} : linksOf(get("journals"), "district")); await set("scenes", all ? {} : linksOf(get("scenes"), "district"));
+  for (const k of ["journals", "scenes"]) await set(k, {...linksOf(get(k), "line"), ...(all ? {} : linksOf(get(k), "district"))});
   await set("custom", {places: [], edits: {}});
   await set("data", {...d, places: [], districts: all ? Object.fromEntries(Object.entries(d.districts).map(([k, x]) => [k, {...x, ...NO_TEXTS}])) : d.districts});
   say(`${n} places${all ? ` and the texts of ${nd} districts` : ""} deleted.`);
@@ -197,12 +207,12 @@ async function saveImage(t) {
 }
 export const saveMap = () => saveImage(IMAGES.map);
 export const saveStreetMap = () => saveImage(IMAGES.street);
-/** Module Settings → Remove current map: image and street map go; places and districts stay */
+/** Module Settings → Remove current map: image and street map go; places, districts and transit lines stay */
 export async function removeMap() {
   if (!game.user.isGM) return;
   const there = Object.values(IMAGES).filter(current);
   if (!there.length) return say("there is no map to remove.", "warn");
-  const how = await ask("Remove current map", `<p>Remove the map image and the street map from this world? Your places and districts stay.</p>
+  const how = await ask("Remove current map", `<p>Remove the map image and the street map from this world? Your places, districts and transit lines stay.</p>
     <p>The image files themselves are not deleted.</p>`,
     {save: ["fa-download", "Save, then remove"], remove: ["fa-trash", "Remove"], cancel: ["fa-times", "Cancel"]});
   if (how !== "save" && how !== "remove") return;

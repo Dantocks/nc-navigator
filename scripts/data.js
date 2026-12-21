@@ -13,6 +13,7 @@ export const CATEGORIES = {
   gov: {label: "Police, Fire & City", icon: "building-shield"},
   gang: {label: "Gangs & Underworld", icon: "skull"},
   landmark: {label: "Landmarks & Public", icon: "landmark"},
+  ncart: {label: "NCART Stations", icon: "train-subway"},
 };
 /** district zones: letter → colour and centre (0–1). Names and texts come from the GM. */
 export const DISTRICTS = {

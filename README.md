@@ -1,8 +1,12 @@
-# NC Navigator 0.2.1
+# NC Navigator 0.5.1
 
 An interactive city map window for **Foundry VTT V13**, for use with Cyberpunk RED – on **a map image you bring yourself**. Made for the map of the free *Night City Atlas* DLC by R. Talsorian Games.
 
 **This module was made by Claude AI.**
+
+**▶ [Watch the demo video](https://youtu.be/6V3HfpUpK2E)** (51 seconds)
+
+[![Demo video on YouTube](https://img.youtube.com/vi/6V3HfpUpK2E/maxresdefault.jpg)](https://youtu.be/6V3HfpUpK2E)
 
 ![Route over the streets with distance and travel times](https://raw.githubusercontent.com/Dantocks/nc-navigator/main/docs/route.webp)
 
@@ -11,13 +15,13 @@ NC Navigator is strongly inspired by **[Night City · Interactive Map](https://g
 
 The two modules have a different focus:
 - **Night City · Interactive Map** is a whole living city: ready-made map and locations, random encounters, fixer gigs, shops and Night Markets, the Agent phone, terminals and much more.
-- **NC Navigator** is deliberately much smaller. It concentrates on the essentials for working with the map of Night City at the table: finding places and districts, marking them together, planning routes, and opening your own journals and battlemaps from the map.
+- **NC Navigator** is deliberately much smaller. It focuses on exploring the map of Night City together, online or in person: finding places and districts, marking them for everybody, planning routes, and opening your own journals and battlemaps from the map.
 
 ## ⚠️ You bring the map
 This module brings the **tools**, not the content. It contains **no map image, no locations, names or texts**. The 25 districts are there as zones with a letter and a colour. Before you can use it:
 1. **Choose a map image** – open the window and click **Load Map**, or use Module Settings → *Map image*. It should be the map of the *Night City Atlas* (any resolution): the district zones are made for it. Another map works only if it shows the same section with the same proportions – otherwise the zones are in the wrong places.
-2. **Add your places** – right-click the map → **Add a place here**, or load a POI file you saved before.
-3. **Choose a street map** – click **Load Street Map**; the routes follow it (see below). As long as the map image or the street map is missing, the window shows the setup and the chosen image lies greyed out behind it. The map and its district zones become active when both are there.
+2. **Choose a street map** – click **Load Street Map**; the routes follow it (see below). As long as the map image or the street map is missing, the window shows the setup and the chosen image lies greyed out behind it. The map and its district zones become active when both are there.
+3. **Add your places** – right-click the map → **Add a place here**, or load a POI file you saved before.
 
 ![Setup screen: load map image and street map](https://raw.githubusercontent.com/Dantocks/nc-navigator/main/docs/setup.webp)
 
@@ -37,9 +41,10 @@ Only use map images you are allowed to use, and only share them where you may.
 - **Markers for everybody:** "I am here", "We are here" and any number of pins, with own name and symbol
 - **Journal and Battlemap:** link a journal (or a page) and a scene to every place – GM right-click links, left-click opens
 - **Routes:** distance and travel times on foot, by motorcycle, car and AV; show a route to all players
+- **Transit lines (NCART):** load your own lines from an SVG file, show and hide them, with stations as places (see below)
 - **Ping:** middle mouse pings the point for everybody who has the map open; Shift + middle mouse also centres their map on it
 - **Hover highlight:** resting the mouse on a marked place or a marker makes it blink for everybody
-- **Show to Players** (GM): opens the map for all players with the current view, selection and route; **Close for Players** closes it again
+- **Show to Players** (GM): opens the map for all players with the current view, selection, transit lines and route; **Close for Players** closes it again
 - **Reset / Reset All:** removes marks and markers
 
 ![District card with categories, places, journal and battlemap buttons](https://raw.githubusercontent.com/Dantocks/nc-navigator/main/docs/district.webp)
@@ -53,19 +58,21 @@ In Foundry: **Add-on Modules → Install Module**, paste this link into **Manife
 https://github.com/Dantocks/nc-navigator/releases/latest/download/module.json
 ```
 
-Or by hand: unzip `nc-navigator_v0.2.1.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
+Or by hand: unzip `nc-navigator_v0.5.1.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
 
 ## Save and load
-Six buttons for the GM at the bottom of the overview in the side panel:
+Eight buttons for the GM at the bottom of the overview in the side panel:
 
 | Button | What it does |
 |---|---|
-| **Save POIs** | Saves all POIs in **one file**: places with texts, GM notes and categories, **the districts with their areas**, journal and battlemap links, the map width in km. |
-| **Load POIs** | Loads such a file – **Add** to what you have or **Replace** your places and districts. |
+| **Save POIs** | Saves all POIs in **one file**: places with texts, GM notes and categories, **the districts with their areas**, the transit lines with their stations, journal and battlemap links, the map width in km. |
+| **Load POIs** | Loads such a file – **Add** to what you have or **Replace** your places, districts and transit lines (lines only if the file has some). |
 | **Save Map** | Saves the map image as an ordinary image file. |
 | **Load Map** | Loads a map image from your computer. It is stored in `Data/nc-navigator/`, so module updates do not touch it. |
 | **Save Street Map** | Saves the street map for the routes as an ordinary image file. |
 | **Load Street Map** | Loads a street map from your computer. |
+| **Save Transit Lines** | Saves the transit lines as an SVG file. |
+| **Load Transit Lines** | Loads transit lines from an SVG file, see below. |
 
 Journal and battlemap links only work in the world they come from; links that do not exist in the current world are left out. Marks and markers of the players are not saved. Places and districts keep their relative position, so they fit a map image with the same section.
 
@@ -94,7 +101,7 @@ Both ask first. Deleted places only come back from a saved POI file.
 | **Street map for routes** | Needed for the routes and to make the map active, see below. |
 | **Hover highlight delay** | How long the mouse has to rest before something blinks for everybody (0–2 s). |
 | **Map width (km)** | The scale, for distances and travel times (default 10 km). |
-| **Remove current map** | Button: removes map image and street map from this world – places and districts stay. |
+| **Remove current map** | Button: removes map image and street map from this world – places, districts and transit lines stay. |
 | **Delete all POIs** | Button: deletes all places with their texts and links, on request names and texts of the districts as well – zones and map stay. |
 
 Both buttons ask first and offer to save before removing.
@@ -109,6 +116,23 @@ The routes follow the street map. It is an image with the **same section and pro
 | Black | Water or blocked |
 
 Paint bridges white. About 1000–2000 px on the long side is enough; larger images are scaled down.
+
+## Transit lines (NCART)
+The module contains **no lines and no stations** – you load them from an SVG file, for example one you drew in Inkscape. After loading, they work like the districts: a line appears when the mouse is on it – on the map or in the list in the side panel. The button **NCART** in the toolbar shows all lines permanently, the eye in the list only that one. Resting the mouse on a line makes it blink – for everybody if you have switched the line on, otherwise only for you.
+
+A click on a line opens its card with description, stations, journal and battlemap. The GM can **Edit** name, colour and description there. If you load a changed SVG later, lines with the same layer name keep what you wrote. **Save POIs** saves the lines with all texts, stations and links, so one file is enough to pass everything on to another world. **Save Transit Lines** saves only the drawing, for editing it further in Inkscape. **Show to Players** passes on what you see.
+
+**Stations are ordinary places** that belong to one or more lines: with description, GM notes, journal, battlemap, search, marks and routes. They appear as small dots in the colours of their lines, together with the line.
+- **New station:** open the card of a line → **Add station** → click the map. If you click an existing station, it becomes a stop of this line as well.
+- **From a place you already have:** **Edit** → tick its lines under *Station of transit lines*.
+- Without transit lines the stations are shown as normal pins.
+
+This is how the SVG has to look:
+- **Every layer is one line.** The name of the layer is the name of the line, its colour comes from the drawing.
+- **Stations** are optional: circles in the layer of their line become places when you load the file. The name of the object (Inkscape: *Object Properties → Label*) is the name of the station.
+- **The position** comes from the map picture in the drawing, if there is one: put your map image into a layer of its own and draw on top of it. The picture itself is not loaded. Without a picture the page has to show the same section as your map.
+
+The lines are for display only, routes do not use them yet.
 
 ## Credits
 - **Verlierboy** ([samroaleksej-bit on GitHub](https://github.com/samroaleksej-bit)) – author of [Night City · Interactive Map](https://github.com/samroaleksej-bit/night-city-map), the inspiration for this module: the interactive city map in its own window, the "We are here" marker and the travel times on routes come from there.

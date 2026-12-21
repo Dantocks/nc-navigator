@@ -4,9 +4,10 @@
 import {CATEGORIES as DEFAULT_CATEGORIES} from "./data.js";
 import {Dialog} from "./dialog.js";
 import {cleanData, categoriesOf, savePois, loadPois, deletePoi, removePois, changeCategories, changeDistrict, clearDistrict, districtsOf, saveMap, loadMap, saveStreetMap, loadStreetMap, removeMap} from "./files.js";
+import {cleanTransit, loadTransit, saveTransit, changeLine, lineColor, shapeColor} from "./transit.js";
 
 const MOD = "nc-navigator";
-const VERSION = "0.2.1";
+const VERSION = "0.5.1";
 // the map in map units: always 4000 wide, the height follows the proportions of the GM's image (see setMapSize)
 const IMG = {w: 4000, h: 3000};
 // numbered places, categories and the names of the districts come from a POI file or the GM (world setting "data")
@@ -18,6 +19,30 @@ function readData() {
   districtShapes = null;
 }
 const districtSVG = () => Object.entries(DISTRICT_PATHS).map(([k, d]) => `<path data-d="${k}" style="--dc:${DISTRICTS[k].color}" d="${d}" data-w="3"/>`).join("");
+// transit lines (NCART): from the GM's SVG file (world setting "transit"), shapes relative to the map; their stations are places
+let TRANSIT = [], transitShapes = null;
+function readTransit() { TRANSIT = cleanTransit(game.settings.get(MOD, "transit")).lines; transitShapes = null; }
+const lineById = id => TRANSIT.find(l => l.id === id);
+/** the lines a place is a station of, and the stations of a line */
+const linesOf = p => (Array.isArray(p?.lines) ? p.lines : []).map(lineById).filter(Boolean);
+const stationsOf = id => allPlaces().filter(p => p.lines?.includes?.(id));
+/** the colours of the lines side by side */
+const lineFill = ls => ls.length < 2 ? lineColor(ls[0]) : `linear-gradient(90deg, ${ls.map((l, i) => `${lineColor(l)} ${Math.round(i / ls.length * 100)}% ${Math.round((i + 1) / ls.length * 100)}%`).join(", ")})`;
+const mapRatio = () => mapReady ? IMG.w / IMG.h : 0;
+/** line i under a map point; tol: tolerance in map px */
+function onLine(i, x, y, tol) {
+  districtCtx ??= document.createElement("canvas").getContext("2d");
+  transitShapes ??= TRANSIT.map(l => l.shapes.map(s => {
+    const path = new Path2D(), scale = Math.sqrt(Math.abs((s.m[0] * s.m[3] - s.m[1] * s.m[2]) * IMG.w * IMG.h));
+    path.addPath(new Path2D(s.d), new DOMMatrix([s.m[0] * IMG.w, s.m[1] * IMG.h, s.m[2] * IMG.w, s.m[3] * IMG.h, s.m[4] * IMG.w, s.m[5] * IMG.h]));
+    return {path, fill: !!s.fill, width: s.stroke ? s.w * scale : 0};
+  }));
+  return transitShapes[i].some(({path, fill, width}) => {
+    if (fill && districtCtx.isPointInPath(path, x, y)) return true;
+    districtCtx.lineWidth = width + 2 * tol;
+    return districtCtx.isPointInStroke(path, x, y);
+  });
+}
 const HIT = {w: 30, h: 32};          // size of a location box on the image (map px)
 const SPEEDS = [                      // km/h in city traffic
   {key: "foot", label: "On foot", icon: "fa-person-walking", kmh: 5},
@@ -25,7 +50,7 @@ const SPEEDS = [                      // km/h in city traffic
   {key: "car", label: "Car", icon: "fa-car-side", kmh: 30},
   {key: "av", label: "AV (direct)", icon: "fa-plane", kmh: 250, direct: true},
 ];
-const ICONS = ["location-dot", "star", "skull", "house", "shop", "flag", "crosshairs", "user-secret", "briefcase", "martini-glass", "kit-medical", "gun"];
+const ICONS = ["location-dot", "train-subway", "star", "skull", "house", "shop", "flag", "crosshairs", "user-secret", "briefcase", "martini-glass", "kit-medical", "gun"];
 const CAT_ICONS = [...new Set([...Object.values(DEFAULT_CATEGORIES).map(c => c.icon), ...ICONS, "circle", "car", "plane", "ship", "train", "wrench", "microchip", "users", "church", "school", "industry", "tree"])];
 const iconSelect = (list, current) => `<select name="icon">${(list.includes(current) ? list : [current, ...list]).map(i => `<option value="${esc(i)}"${i === current ? " selected" : ""}>${esc(i)}</option>`).join("")}</select>`;
 let mapReady = false;                 // map image AND street map are loaded: only then the district zones react
@@ -225,7 +250,7 @@ const pointsOf = u => (Array.isArray(u?.getFlag?.(MOD, "points")) ? u.getFlag(MO
 function pinPlace(p) {
   if (p?.type !== "pin" || pinDistrict(p)) return null;
   if (p.placeId) { const x = placeById(p.placeId); if (x) return x; }
-  return allPlaces().find(x => Math.abs(x.x - p.x) * IMG.w <= HIT.w / 2 + 2 && Math.abs(x.y - p.y) * IMG.h <= HIT.h / 2 + 2) ?? null;
+  return allPlaces().find(x => (x.builtin || !linesOf(x).length) && Math.abs(x.x - p.x) * IMG.w <= HIT.w / 2 + 2 && Math.abs(x.y - p.y) * IMG.h <= HIT.h / 2 + 2) ?? null;
 }
 /** the district a pin belongs to (set with "Mark Location" in a district card) */
 const pinDistrict = p => {
@@ -495,6 +520,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   constructor(options) {
     super(options);
     this.view = null; this.route = null; this.mode = null; this.query = ""; this.showAll = false;
+    this.showTransit = false; this.transitOff = new Set();   // transit lines: shown at all, ids of the lines that are switched off
     this.nav = [{type: "home"}];    // home → district (with category filter) / category → place
   }
   get cur() { return this.nav[this.nav.length - 1]; }
@@ -503,6 +529,8 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     for (let i = this.nav.length - 1; i >= 0; i--) { const n = this.nav[i]; if (n.type === "district") return n; if (n.type === "home" || n.type === "cat") return null; }
     return null;
   }
+  /** the line whose card is open, or the one a station was opened from */
+  get ctxLine() { return this.nav.findLast(n => n.type === "line")?.id ?? null; }
   get ctxCat() {
     for (let i = this.nav.length - 1; i >= 0; i--) { const n = this.nav[i]; if (n.type === "cat") return n.id; if (n.type === "district") return n.cat ?? null; if (n.type === "home") return null; }
     return null;
@@ -525,6 +553,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
           <div class="nca-stage" style="width:${IMG.w}px;height:${IMG.h}px">
             <img class="nca-mapimg" width="${IMG.w}" height="${IMG.h}" draggable="false" alt="" hidden>
             <svg class="nca-districts" viewBox="0 0 ${IMG.w} ${IMG.h}" width="${IMG.w}" height="${IMG.h}">${paths}</svg>
+            <svg class="nca-transit" viewBox="0 0 ${IMG.w} ${IMG.h}" width="${IMG.w}" height="${IMG.h}"></svg>
             <svg class="nca-route" viewBox="0 0 ${IMG.w} ${IMG.h}" width="${IMG.w}" height="${IMG.h}"></svg>
             <div class="nca-layer"></div>
           </div>
@@ -544,6 +573,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
             <button type="button" data-act="pin" title="Mark Location: click on the map to set a pin (in your colour)"><i class="fas fa-thumbtack"></i><span>Mark</span></button>
             ${gm ? `<button type="button" data-act="add" title="Add a place: click on the map"><i class="fas fa-location-dot"></i><span>New place</span></button>` : ""}
             <button type="button" data-act="districts" title="Show all districts in colour"${hasDistricts() ? "" : " hidden"}><i class="fas fa-draw-polygon"></i><span>Districts</span></button>
+            <button type="button" data-act="transit" title="Show all transit lines (a single one appears when the mouse is on it)" hidden><i class="fas fa-train-subway"></i><span>NCART</span></button>
           </div>
         </div>
         <div class="nca-tools nca-zoom"><div class="nca-group">
@@ -565,10 +595,10 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   async _onRender(context, options) {
     await super._onRender(context, options);
     const root = this.element.querySelector(".nca");
-    this.hoverD = null; this.previewSig = ""; this.tabCtx = null;
+    this.hoverD = null; this.tipSig = ""; this.previewSig = ""; this.tabCtx = null;
     this.el = {
       root, vp: root.querySelector(".nca-viewport"), stage: root.querySelector(".nca-stage"), layer: root.querySelector(".nca-layer"),
-      svg: root.querySelector(".nca-route"), dsvg: root.querySelector(".nca-districts"), panel: root.querySelector(".nca-panel"),
+      svg: root.querySelector(".nca-route"), dsvg: root.querySelector(".nca-districts"), tsvg: root.querySelector(".nca-transit"), panel: root.querySelector(".nca-panel"),
       hint: root.querySelector(".nca-hint"), hover: root.querySelector(".nca-hover"),
       routebox: root.querySelector(".nca-routebox"), menu: root.querySelector(".nca-menu"), q: root.querySelector("[name=q]"),
     };
@@ -585,8 +615,8 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     this.el.panel.addEventListener("click", ev => this.panelClick(ev));
     // hovering a row / tab in the side panel makes its place, district or marker blink on the map
     const aside = root.querySelector(".nca-side");
-    aside.addEventListener("mousemove", ev => { this.lastPointer = {clientX: ev.clientX, clientY: ev.clientY}; this.panelHover(ev.target); });
-    aside.addEventListener("mouseleave", () => { this.lastPointer = null; this.setPreview(null); this.setHoverKey(null); });
+    aside.addEventListener("mousemove", ev => { this.lastPointer = {clientX: ev.clientX, clientY: ev.clientY}; this.panelHover(ev.target); const row = ev.target.closest("[data-tline]"); this.hoverLines(row ? [row.dataset.tline] : []); });
+    aside.addEventListener("mouseleave", () => { this.hoverLines([]); this.lastPointer = null; this.setPreview(null); this.setHoverKey(null); });
     this.el.panel.addEventListener("keydown", ev => {
       if (ev.key !== "Enter" || ev.target.name !== "pname") return;
       ev.preventDefault(); patchPoint(ev.target.dataset.pid, {name: ev.target.value.trim()});
@@ -756,16 +786,40 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   hoverAt(ev) {
     this.lastPointer = ev ? {clientX: ev.clientX, clientY: ev.clientY} : null;
     const k = ev && !ev.target.closest?.("[data-place],[data-marker]") ? zoneAt(this.toMap(ev).x, this.toMap(ev).y) : null;
-    this.mapHoverBlink(ev, k);
-    if (k === this.hoverD) return;
-    this.hoverD = k;
+    const lines = this.transitAt(ev);
+    this.mapHoverBlink(ev, k, lines);
+    const sig = `${k ?? ""}|${lines.join(",")}`;
+    if (sig === this.tipSig) return;
+    this.tipSig = sig; this.hoverD = k;
+    this.hoverLines(lines);
     this.el.dsvg.querySelectorAll("path.is-hover").forEach(p => p.classList.remove("is-hover"));
     if (k) this.el.dsvg.querySelector(`path[data-d="${k}"]`)?.classList.add("is-hover");
-    this.el.hover.hidden = !k;
-    if (k) this.el.hover.innerHTML = `<span class="nca-swatch" style="background:${DISTRICTS[k].color}"></span>${esc(k)} · ${esc(districtName(k))}${DISTRICTS[k].danger ? ` <span class="nca-danger-chip">${esc(DISTRICTS[k].danger)}</span>` : ""}`;
+    this.el.hover.hidden = !k && !lines.length;
+    this.el.hover.innerHTML = [k ? `<span class="nca-swatch" style="background:${DISTRICTS[k].color}"></span>${esc(k)} · ${esc(districtName(k))}${DISTRICTS[k].danger ? ` <span class="nca-danger-chip">${esc(DISTRICTS[k].danger)}</span>` : ""}` : "",
+      ...lines.map(lineById).map(l => `<span class="nca-swatch" style="background:${lineColor(l)}"></span>${esc(l.name)}`)].filter(Boolean).map(x => `<span class="nca-hover-part">${x}</span>`).join("");
+  }
+  /** show and highlight the lines under the mouse (on the map or in the legend) */
+  hoverLines(lines) {
+    this.linesHot = lines;
+    this.updateStops();
+    this.el.tsvg.querySelectorAll("[data-line]").forEach(g => g.classList.toggle("is-hover", lines.includes(g.dataset.line)));
+  }
+  /** transit lines under the mouse (ids, the one on top last) – also of lines that are not switched on, like the districts; on a station its lines */
+  transitAt(ev) {
+    if (!ev || !mapReady || !TRANSIT.length) return [];
+    const stop = ev.target.closest?.(".nca-stop");
+    if (stop) return linesOf(placeById(stop.dataset.place)).map(l => l.id);
+    if (ev.target.closest?.("[data-place],[data-marker],[data-point]")) return [];
+    const p = this.toMap(ev), x = p.x * IMG.w, y = p.y * IMG.h, tol = 3 / this.view.s;
+    return TRANSIT.filter((l, i) => onLine(i, x, y, tol)).map(l => l.id);
+  }
+  /** stations appear with their lines (shown or under the mouse), or when they are selected, marked or part of the open list */
+  updateStops() {
+    const hot = this.linesHot ?? [];
+    this.el?.layer.querySelectorAll(".nca-stop").forEach(e => { const ids = e.dataset.lines.split(" "); e.classList.toggle("is-off", !ids.some(id => hot.includes(id) || this.lineShown(id))); });
   }
   /** hover on the MAP: a marked district / POI or a position marker under the mouse blinks (for everybody) */
-  mapHoverBlink(ev, k) {
+  mapHoverBlink(ev, k, lines = this.transitAt(ev)) {
     let key = null;
     if (ev) {
       const pointEl = ev.target.closest?.("[data-point]"), placeEl = ev.target.closest?.("[data-place]");
@@ -776,22 +830,24 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
           : {kind: "point", id: pointEl.dataset.point, uid: pointEl.dataset.uid};
       }
       else if (placeEl) key = {kind: "place", id: placeEl.dataset.place};
+      else if (lines.length) key = {kind: "line", id: lines.at(-1)};
       else if (k) key = {kind: "district", id: k};
     }
     this.setHoverKey(key);
   }
   /** hover in the SIDE PANEL: the same for the row / tab / button under the mouse */
   panelHover(target) {
-    this.setPreview(target?.closest?.("[data-goto],[data-district],[data-tab],[data-gopoint],[data-dmark],[data-dunmark],[data-cat],[data-fcat]"));
-    const row = target?.closest?.("[data-goto],[data-district],[data-tab],[data-gopoint],[data-dmark],[data-dunmark]");
+    this.setPreview(target?.closest?.("[data-goto],[data-district],[data-tab],[data-gopoint],[data-dmark],[data-dunmark],[data-cat],[data-fcat],[data-tline]"));
+    const row = target?.closest?.("[data-goto],[data-district],[data-tab],[data-gopoint],[data-dmark],[data-dunmark],[data-tline]");
     const d = row?.dataset ?? {}, dk = d.district || d.dmark || d.dunmark || (DISTRICTS[d.tab] && d.tab);
-    this.setHoverKey(!row ? null : d.goto ? {kind: "place", id: d.goto} : d.gopoint ? {kind: "point", id: d.gopoint, uid: d.uid} : dk ? {kind: "district", id: dk} : null);
+    this.setHoverKey(!row ? null : d.tline ? {kind: "line", id: d.tline} : d.goto ? {kind: "place", id: d.goto} : d.gopoint ? {kind: "point", id: d.gopoint, uid: d.uid} : dk ? {kind: "district", id: dk} : null);
   }
   /** is it marked (clicked / pinned / a position marker)? only marked things blink */
   isMarkedKey(key) {
     if (key?.kind === "district") return !!(allMarks()[key.id] || pinsOnDistrict(key.id).length);
     if (key?.kind === "place") { const x = placeById(key.id); return !!(x && (allPMarks()[x.id] || pinsOnPlace(x).length)); }
     if (key?.kind === "point") return !!findPoint(key.uid, key.id);
+    if (key?.kind === "line") return !!lineById(key.id);   // always – for the others only when it is switched on (sendBlink)
     return false;
   }
   /** what the mouse rests on – map or side panel, the same rules: only something marked blinks,
@@ -807,12 +863,13 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   sendBlink(key) {
     if (this.discarded) return;
     clearTimeout(this.blinkSend); clearTimeout(this.blinkWait); clearInterval(this.blinkBeat);
-    const emit = () => game.socket.emit(`module.${MOD}`, {action: "blink", uid: game.user.id, key});
+    const shared = key?.kind === "line" && !this.lineShown(key.id) ? null : key;   // a line that is not switched on blinks only here
+    const emit = () => game.socket.emit(`module.${MOD}`, {action: "blink", uid: game.user.id, key: shared});
     const go = () => {
       this.blinkActive = !!key;
       this.setBlink(game.user.id, key);
       this.blinkSend = setTimeout(emit, 30);
-      if (key) this.blinkBeat = setInterval(emit, 4000);   // still hovering: the others keep blinking (their copy ends by itself after 10 s)
+      if (shared) this.blinkBeat = setInterval(emit, 4000);   // still hovering: the others keep blinking (their copy ends by itself after 10 s)
     };
     let delay = 0; try { delay = Math.max(0, Math.min(2, Number(game.settings.get(MOD, "blinkDelay")) || 0)); } catch { /* not registered */ }
     if (!key || !delay) return go();
@@ -829,6 +886,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   blinkSelector(key) {
     if (key?.kind === "place") return `[data-place="${CSS.escape(String(key.id))}"]`;
     if (key?.kind === "point") return `[data-point="${CSS.escape(String(key.id))}"][data-uid="${CSS.escape(String(key.uid))}"]`;
+    if (key?.kind === "line") return `g[data-line="${CSS.escape(String(key.id))}"]`;
     if (key?.kind === "district" && DISTRICTS[key.id]) return `path[data-d="${CSS.escape(key.id)}"]`;
     return null;
   }
@@ -850,7 +908,8 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     const d = row?.dataset ?? {};
     let keys = [];
     const dk = d.district || d.dmark || d.dunmark || (DISTRICTS[d.tab] && d.tab);
-    if (d.goto) keys = [{kind: "place", id: d.goto}];
+    if (d.tline) keys = [{kind: "line", id: d.tline}];
+    else if (d.goto) keys = [{kind: "place", id: d.goto}];
     else if (d.gopoint) keys = [{kind: "point", id: d.gopoint, uid: d.uid}];
     else if (dk) keys = [{kind: "district", id: dk}];
     else if (d.cat !== undefined || d.fcat !== undefined) {
@@ -872,21 +931,22 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     IMG.h = h;
     this.el.stage.style.height = `${h}px`;
     this.el.stage.querySelector(".nca-mapimg").setAttribute("height", h);
-    for (const svg of [this.el.dsvg, this.el.svg]) { svg.setAttribute("viewBox", `0 0 ${IMG.w} ${h}`); svg.setAttribute("height", h); }
+    transitShapes = null;
+    for (const svg of [this.el.dsvg, this.el.tsvg, this.el.svg]) { svg.setAttribute("viewBox", `0 0 ${IMG.w} ${h}`); svg.setAttribute("height", h); }
     if (!before) return;   // not drawn yet
     if (Math.abs(before.z - 1) < 0.01) this.fit(); else this.centerOn(before.x, before.y, before.z * this.fitScale());
     this.drawAll();
   }
   /** forget opened cards whose place, district or category no longer exists */
   cleanNav() {
-    this.nav = this.nav.filter(n => n.type === "place" ? placeById(n.id) : n.type === "district" ? DISTRICTS[n.id] : n.type === "cat" ? CATEGORIES[n.id] : true);
+    this.nav = this.nav.filter(n => n.type === "place" ? placeById(n.id) : n.type === "district" ? DISTRICTS[n.id] : n.type === "cat" ? CATEGORIES[n.id] : n.type === "line" ? lineById(n.id) : true);
     if (!this.nav.length) this.nav = [{type: "home"}];
   }
   /** places or districts were loaded or deleted: leave only the cards that are gone */
   dataChanged() {
     if (!this.el) return;
     this.cleanNav();
-    this.hoverD = null; this.el.hover.hidden = true;
+    this.hoverD = null; this.tipSig = ""; this.el.hover.hidden = true;
     if (!hasDistricts()) this.showAll = false;
     this.el.dsvg.innerHTML = districtSVG();
     if (this.view) { this.applyView(); this.drawAll(); }
@@ -953,8 +1013,8 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   /** the district zones are drawn and react only when both maps are loaded */
   setZones(on) {
     mapReady = on;
-    if (!on) { this.hoverD = null; if (this.el?.hover) this.el.hover.hidden = true; }
-    if (this.el && this.view) this.drawDistricts();
+    if (!on) { this.hoverD = null; this.tipSig = ""; if (this.el?.hover) this.el.hover.hidden = true; }
+    if (this.el && this.view) { this.drawDistricts(); this.drawTransit(); this.drawPlaces(); }
   }
   fitScale() { const r = this.el.vp.getBoundingClientRect(); return Math.min(r.width / IMG.w, r.height / IMG.h) || 0.1; }
   fit() {
@@ -1005,17 +1065,17 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     this.query = ""; if (this.el?.q) this.el.q.value = "";
     if (entry.type === "home") this.nav = [{type: "home"}];
     else if (entry.type === "district") this.nav = [{type: "home"}, entry];
-    else if (entry.type === "cat") this.nav = [{type: "home"}, entry];
+    else if (entry.type === "cat" || entry.type === "line") this.nav = [{type: "home"}, entry];
     else if (entry.type === "place" || entry.type === "point") {
       if (this.cur.type === "place" || this.cur.type === "point") this.nav[this.nav.length - 1] = entry;
       else if (push) this.nav.push(entry);
       else this.nav = [{type: "home"}, entry];
     }
-    this.drawPanel(); this.drawPlaces(); this.drawDistricts(); this.drawMarkers();
+    this.drawPanel(); this.drawPlaces(); this.drawDistricts(); this.drawTransit(); this.drawMarkers();
     if (zoom && entry.type === "district") this.showDistrict(entry.id);
     requestAnimationFrame(() => this.reHover());   // what is under the mouse may now be selected (or no longer)
   }
-  back() { if (!this.el) return; if (this.nav.length > 1) this.nav.pop(); this.query = ""; this.el.q.value = ""; this.drawPanel(); this.drawPlaces(); this.drawDistricts(); }
+  back() { if (!this.el) return; if (this.nav.length > 1) this.nav.pop(); this.query = ""; this.el.q.value = ""; this.drawPanel(); this.drawPlaces(); this.drawDistricts(); this.drawTransit(); }
   /** Reset: GM – all marks and markers of the players (districts, places, "I am here", "We are here", pins); player – their own.
    *  Reset All (GM): also the GM's own marks */
   async reset(all = false) {
@@ -1027,7 +1087,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       if (f.points?.length) upd[`flags.${MOD}.-=points`] = null;
       if (Object.keys(upd).length) await u.update(upd);
     }
-    this.nav = [{type: "home"}]; this.route = null; this.query = ""; if (this.el) this.el.q.value = ""; this.showAll = false;
+    this.nav = [{type: "home"}]; this.route = null; this.query = ""; if (this.el) this.el.q.value = ""; this.showAll = false; this.showTransit = false; this.transitOff.clear();
     this.setMode(null); this.closeMenu(); this.drawAll();   // the view stays ("Whole map" resets it)
     if (isGM() && this.el) this.showToPlayers({open: false});   // players who have the map open get the reset state – nobody gets it opened
   }
@@ -1039,6 +1099,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     if (act === "zoomin" || act === "zoomout") { const r = this.el.vp.getBoundingClientRect(); return this.zoomAt(r.width / 2, r.height / 2, act === "zoomin" ? 1.4 : 1 / 1.4); }
     if (act === "fit") return this.fit();
     if (act === "districts") { this.showAll = !this.showAll; return this.drawDistricts(); }
+    if (act === "transit") { this.showTransit = !this.showTransit; return this.drawTransit(); }
     if (act === "show") return this.showToPlayers();
     if (act === "closeall") return this.closeForPlayers();
     if (act === "route") { this.route = {from: null, to: null, uid: game.user.id}; this.drawRoute(); return this.setMode(this.mode === "routeFrom" ? null : "routeFrom"); }
@@ -1052,7 +1113,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       move: "Click the new position of the place – Esc cancels", movePoint: "Click the new position of the marker – Esc cancels"};
     this.el.hint.hidden = !mode; this.el.hint.textContent = hints[mode] ?? "";
     this.el.vp.classList.toggle("is-picking", !!mode);
-    this.el.root.querySelectorAll(".nca-tools [data-act]").forEach(b => b.classList.toggle("active", b.dataset.act === mode || (b.dataset.act === "route" && !!mode?.startsWith("route")) || (b.dataset.act === "districts" && this.showAll)));
+    this.el.root.querySelectorAll(".nca-tools [data-act]").forEach(b => b.classList.toggle("active", b.dataset.act === mode || (b.dataset.act === "route" && !!mode?.startsWith("route")) || (b.dataset.act === "districts" && this.showAll) || (b.dataset.act === "transit" && this.showTransit)));
   }
   hitPlace(target) {
     const el = target?.closest?.("[data-place]");
@@ -1075,7 +1136,8 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       }
       if (place) return this.selectPlace(place.id);
       if (marker) return notify(marker.title);
-      const p = this.toMap(ev), k = zoneAt(p.x, p.y);
+      const p = this.toMap(ev), k = zoneAt(p.x, p.y), line = this.transitAt(ev).filter(id => !k || this.lineShown(id)).at(-1);   // in a district only lines that are switched on
+      if (line) return this.selectLine(line);
       return k ? this.selectDistrict(k) : undefined;
     }
     const pt = this.pointOf(place, ev), mode = this.mode, modeData = this.modeData;   // setMode(null) clears modeData
@@ -1083,7 +1145,8 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     if (mode === "routeTo") { this.setMode(null); return this.setRoute(this.route?.from, pt); }
     this.setMode(null);
     if (POINT_TYPES[mode]) return this.placePoint(mode, pt);
-    if (mode === "add") return this.editPlace(null, pt);
+    if (mode === "add" && modeData && place) return this.editPlace({...place, lines: [...new Set([...(place.lines ?? []), modeData])]});   // an existing place becomes a station of this line as well
+    if (mode === "add") return this.editPlace(null, pt, modeData);
     if (mode === "move") return this.movePlace(modeData, pt);
     if (mode === "movePoint") return patchPoint(modeData, {x: pt.x, y: pt.y});
   }
@@ -1130,13 +1193,14 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     const pointEl = target?.closest?.("[data-point]"), hit = pointEl ? findPoint(pointEl.dataset.uid, pointEl.dataset.point) : null;
     const place = hit ? null : this.hitPlace(target), gm = isGM();
     const pt = hit ? {x: hit.p.x, y: hit.p.y, label: pointName(hit.u, hit.p)} : this.pointOf(place, ev);
-    const p = this.toMap(ev), k = place || hit ? null : zoneAt(p.x, p.y);
+    const p = this.toMap(ev), k = place || hit ? null : zoneAt(p.x, p.y), lines = place || hit ? [] : this.transitAt({clientX: ev.clientX, clientY: ev.clientY, target});
     const mine = hit && hit.u.id === game.user.id;
     const items = [
       ...(hit ? [["pinfo", POINT_TYPES[hit.p.type].icon, `Show: ${pointName(hit.u, hit.p)}`]] : []),
       ...(mine ? [["prename", "fa-pen", "Rename"], ["premove", "fa-eraser", "Remove"]] : []),
       ...(place ? [["info", "fa-circle-info", `Show info: ${place.name}`]] : []),
       ...(k ? [["district", "fa-draw-polygon", `District: ${districtName(k)}`]] : []),
+      ...lines.map(id => [`line:${id}`, "fa-train-subway", `Line: ${lineById(id).name}`]),
       ["routeFrom", "fa-flag", "Route from here"], ["routeTo", "fa-flag-checkered", "Route to here"],
       ...(hit ? [] : [["me", "fa-street-view", "I am here"], ["we", "fa-people-group", "We are here"], ["pin", "fa-thumbtack", "Mark location here"]]),
       ...(gm && !place && !hit ? [["add", "fa-map-pin", "Add a place here"]] : []),
@@ -1152,6 +1216,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       else if (a === "routeTo") this.setRoute(this.route?.from ?? this.defaultStart(), pt);
       else if (POINT_TYPES[a]) this.placePoint(a, pt);
       else if (a === "add") this.editPlace(null, pt);
+      else if (a.startsWith("line:")) this.go({type: "line", id: a.slice(5)});
       else if (a === "pinfo" || a === "prename") {
         this.go({type: "point", uid: hit.u.id, pid: hit.p.id}, {push: this.cur.type !== "home"});
         if (a === "prename") setTimeout(() => this.el?.panel.querySelector("[name=pname]")?.select(), 50);
@@ -1241,7 +1306,78 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   }
 
   // ---------- drawing ----------
-  drawAll() { if (!this.el) return; this.drawDistricts(); this.drawPlaces(); this.drawMarkers(); this.drawPanel(); this.drawRoute(); this.setMode(this.mode, this.modeData); this.applyBlinks(); }
+  drawAll() { if (!this.el) return; this.drawDistricts(); this.drawTransit(); this.drawPlaces(); this.drawMarkers(); this.drawPanel(); this.drawRoute(); this.setMode(this.mode, this.modeData); this.applyBlinks(); }
+  /** the transit lines are switched on and the map is ready */
+  get transitOn() { return this.showTransit && mapReady && TRANSIT.length > 0; }
+  /** a line that stays on the map: switched on, or its card is open */
+  lineShown(id) { return mapReady && ((this.transitOn && !this.transitOff.has(id)) || this.ctxLine === id); }
+  lineOn(id) { return this.transitOn && !this.transitOff.has(id); }
+  drawTransit() {
+    if (!this.el) return;
+    const b = this.el.root.querySelector('[data-act="transit"]');
+    b.hidden = !TRANSIT.length || !mapReady; b.classList.toggle("active", this.showTransit);
+    this.tipSig = "";
+    this.el.tsvg.innerHTML = !mapReady ? "" : TRANSIT.map(l => `<g data-line="${l.id}" class="${this.lineShown(l.id) ? "is-shown" : ""}" style="--tc:${lineColor(l)}"><g transform="scale(${IMG.w} ${IMG.h})">${l.shapes.map(s =>
+      `<path d="${esc(s.d)}" transform="matrix(${s.m.join(" ")})" fill="${shapeColor(l, s.fill) || "none"}" stroke="${shapeColor(l, s.stroke) || "none"}" stroke-width="${s.w}"/>`).join("")}</g></g>`).join("");
+    this.hoverLines(this.linesHot ?? []);
+    this.el.panel.querySelectorAll("[data-teye]").forEach(e => { e.className = this.eyeClass(e.dataset.teye); });
+    this.applyBlinks();
+  }
+  eyeClass(id) { return `nca-eye fas ${this.lineOn(id) ? "fa-eye" : "fa-eye-slash"}`; }
+  /** the eye of a line: show / hide it permanently; with all lines off it switches on this one alone */
+  toggleLine(id) {
+    if (!lineById(id)) return;
+    if (!this.showTransit) { this.showTransit = true; this.transitOff = new Set(TRANSIT.map(l => l.id).filter(x => x !== id)); }
+    else if (!this.transitOff.delete(id)) this.transitOff.add(id);
+    if (TRANSIT.every(l => this.transitOff.has(l.id))) { this.showTransit = false; this.transitOff.clear(); }
+    this.drawTransit();
+    if (this.cur.type === "line") this.drawPanel();
+  }
+  /** a click on a line: open its card, another click closes it */
+  selectLine(id) { this.go(this.cur.type === "line" && this.cur.id === id ? {type: "home"} : {type: "line", id}); }
+  /** the GM loaded other lines (then they are all shown) or edited one */
+  transitChanged(loaded) {
+    if (!this.el || !this.view) return;
+    this.cleanNav();
+    if (loaded) { this.transitOff.clear(); this.linesHot = []; this.showTransit = TRANSIT.length > 0; }
+    this.el.hover.hidden = true;
+    this.drawTransit(); this.drawPlaces(); this.drawPanel();
+  }
+  /** the lines in the overview: a click opens the card, the eye shows / hides the line */
+  transitHTML() {
+    if (!TRANSIT.length) return "";
+    return `<div class="nca-h">Transit lines</div><div class="nca-list">${TRANSIT.map(l => `<button type="button" class="nca-row" data-tline="${l.id}" title="${esc(l.name)}">
+        <span class="nca-swatch" style="background:${lineColor(l)}"></span><span class="nca-name">${esc(l.name)}</span><span class="nca-count">${stationsOf(l.id).length || ""}</span>
+        <i class="${this.eyeClass(l.id)}" data-teye="${l.id}" title="Show / hide this line permanently"></i></button>`).join("")}</div>`;
+  }
+  /** the card of a line */
+  lineHTML(id, gm) {
+    const l = lineById(id); if (!l) return "";
+    const c = lineColor(l), on = this.lineOn(id), stops = stationsOf(id);
+    return `${this.backHTML()}
+      <div class="nca-card" style="border-left-color:${c}">
+        <div class="nca-card-title" data-tline="${id}"><span class="nca-code big" style="background:${c};color:#000"><i class="fas fa-train-subway"></i></span> ${esc(l.name)}</div>
+        <p class="nca-desc">${esc(l.desc)}</p>
+        <div class="nca-actions"><button type="button" data-tshow="${id}" title="Show / hide this line permanently"><i class="fas ${on ? "fa-eye-slash" : "fa-eye"}"></i> ${on ? "Hide line" : "Keep line visible"}</button>
+          ${gm ? `<button type="button" data-tedit="${id}"><i class="fas fa-pen"></i> Edit</button>
+          <button type="button" data-tadd="${id}" title="Click the place of the new station on the map"><i class="fas fa-plus"></i> Add station</button>` : ""}<div class="nca-linkrow">${journalButton(`line:${id}`, l.name)}${sceneButton(`line:${id}`, l.name)}</div></div>
+      </div>
+      ${stops.length ? `<div class="nca-h">Stations</div><div class="nca-list">${stops.map(x => this.rowHTML(x)).join("")}</div>` : gm ? `<p class="nca-help">No stations yet. A station is a place that belongs to a line.</p>` : ""}`;
+  }
+  /** GM: name, description and colour of a line */
+  editLine(id) {
+    const l = lineById(id); if (!isGM() || !l) return;
+    const content = `<form class="nca-edit"><div class="form-group"><label>Name</label><div class="form-fields"><input type="text" name="name" value="${esc(l.name)}">${clearButton("name")}</div></div>
+      <div class="form-group"><label>Colour</label><input type="color" name="color" value="${esc(lineColor(l))}"></div>
+      <div class="form-group stacked"><label>Description ${clearButton("desc")}</label><textarea name="desc" rows="8">${esc(l.desc)}</textarea></div></form>`;
+    new Dialog({title: `Edit line: ${l.name}`, content, default: "save", render: clearButtons, buttons: {
+      save: {icon: '<i class="fas fa-save"></i>', label: "Save", callback: async html => {
+        const e = (html[0] ?? html).querySelector("form").elements, color = e.color.value.toLowerCase();
+        await changeLine(id, {name: e.name.value.trim() || l.src, desc: e.desc.value.trim(), tint: color === l.color ? "" : color});
+      }},
+      cancel: {icon: '<i class="fas fa-times"></i>', label: "Cancel"},
+    }}, {width: 460}).render(true);
+  }
   drawDistricts() {
     if (!this.el) return;
     const ctx = this.ctxDistrict?.id ?? null, marks = allMarks();
@@ -1323,11 +1459,14 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       const tip = `${p.builtin ? p.code + " · " : ""}${p.name}${p.hidden ? " (hidden from players)" : ""}${by ? ` – marked by ${by.map(u => u.name).join(", ")}` : ""}`;
       const mc = by ? `;--mc:${esc(userColor(by[0]))}` : "";
       const left = (p.x * IMG.w).toFixed(1), top = (p.y * IMG.h).toFixed(1);
+      const ls = p.builtin || !mapReady ? [] : linesOf(p);
+      if (ls.length) return `<div class="nca-stop ${cls}${filtering && inScope ? " is-on" : ""}" data-place="${esc(p.id)}" data-lines="${ls.map(l => l.id).join(" ")}" style="left:${left}px;top:${top}px;--tc:${lineFill(ls)}${mc}" data-tooltip="${esc(tip)}"></div>`;
       return p.builtin
         ? `<div class="nca-hit ${cls}" data-place="${esc(p.id)}" style="left:${left}px;top:${top}px;width:${HIT.w}px;height:${HIT.h}px${mc}" data-tooltip="${esc(tip)}"></div>`
         : `<div class="nca-pin ${cls}" data-place="${esc(p.id)}" style="left:${left}px;top:${top}px;--c:${esc(p.color || "#ffd400")}${mc}" data-tooltip="${esc(tip)}"><i class="fas fa-${esc(p.icon || "location-dot")}"></i></div>`;
     }).join("");
     layer.insertAdjacentHTML("beforeend", html + chips.join(""));
+    this.updateStops();
     this.applyBlinks();
   }
   drawMarkers() {
@@ -1362,6 +1501,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     if (cur.type === "place") { const pl = placeById(cur.id); html = pl ? this.placeHTML(pl, gm) : ""; }
     else if (cur.type === "district") html = this.districtHTML(cur.id, cur.cat);
     else if (cur.type === "cat") html = this.catHTML(cur.id);
+    else if (cur.type === "line") html = this.lineHTML(cur.id, gm);
     else if (cur.type === "point") html = this.pointHTML(cur.uid, cur.pid);
     if (!html) { this.nav = [{type: "home"}]; html = this.homeHTML(gm); }
     p.innerHTML = html;
@@ -1371,17 +1511,18 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     const prev = this.nav[this.nav.length - 2];
     if (!prev || prev.type === "home") return "";   // "Overview" is in the tab row
     const label = prev.type === "district" ? districtName(prev.id) : prev.type === "cat" ? CATEGORIES[prev.id]?.label ?? "Back"
-      : prev.type === "place" ? placeById(prev.id)?.name ?? "Back" : "Back";
+      : prev.type === "place" ? placeById(prev.id)?.name ?? "Back" : prev.type === "line" ? lineById(prev.id)?.name ?? "Back" : "Back";
     return `<div class="nca-back"><button type="button" data-back><i class="fas fa-chevron-left"></i> ${esc(label)}</button></div>`;
   }
   homeHTML(gm) {
-    const places = allPlaces(), mine = places.filter(x => !x.builtin);
+    const places = allPlaces(), mine = places.filter(x => !x.builtin && !linesOf(x).length);   // stations are in the card of their line
     const count = d => places.filter(x => x.district === d).length;
     const ccount = c => places.filter(x => catsOf(x).includes(c)).length;
     return `${this.pointsListHTML()}${hasDistricts() ? `<div class="nca-h">Districts</div>
       <div class="nca-list">${Object.entries(DISTRICTS).map(([k, d]) => `<button type="button" class="nca-row" data-district="${k}" title="${esc(districtName(k))}">
         <span class="nca-swatch" style="background:${d.color}"></span><span class="nca-code">${k}</span><span class="nca-name">${esc(d.name)}</span>
         ${d.danger ? `<span class="nca-danger" title="${esc(d.danger)}"><i class="fas fa-triangle-exclamation"></i></span>` : ""}<span class="nca-count">${count(k)}</span></button>`).join("")}</div>` : ""}
+      ${this.transitHTML()}
       <div class="nca-h">Categories</div>
       <div class="nca-list">${Object.entries(CATEGORIES).map(([c, v]) => `<button type="button" class="nca-row" data-cat="${c}" title="${esc(v.label)}">
         <span class="nca-cicon">${catIcon(c)}</span><span class="nca-name">${esc(v.label)}</span><span class="nca-count">${ccount(c)}</span></button>`).join("")}</div>
@@ -1396,19 +1537,21 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
         <button type="button" data-file="saveMap" title="Save the map image as an image file"><i class="fas fa-download"></i> Save Map</button>
         <button type="button" data-file="loadMap" title="Load a map image from your computer"><i class="fas fa-upload"></i> Load Map</button>
         <button type="button" data-file="saveStreetMap" title="Save the street map as an image file"><i class="fas fa-download"></i> Save Street Map</button>
-        <button type="button" data-file="loadStreetMap" title="Load a street map for the routes from your computer"><i class="fas fa-upload"></i> Load Street Map</button></div>` : ""}
+        <button type="button" data-file="loadStreetMap" title="Load a street map for the routes from your computer"><i class="fas fa-upload"></i> Load Street Map</button>
+        <button type="button" data-file="saveTransit" title="Save the transit lines as an SVG file"><i class="fas fa-download"></i> Save Transit Lines</button>
+        <button type="button" data-file="loadTransit" title="Load transit lines (NCART) from an SVG file: every layer is a line, circles become stations"><i class="fas fa-upload"></i> Load Transit Lines</button></div>` : ""}
       <p class="nca-help"><i class="fas fa-computer-mouse"></i> Drag to move, wheel to zoom. <b>Click</b> a place to open it and mark it for everybody (a click on a marked place removes the mark – whoever set it)${hasDistricts() ? "; districts work the same way" : ""}. <b>Middle mouse</b>: ping for everybody, <b>Shift + middle</b>: also centre everybody's map there. <b>Right-click</b>: menu (info, route, position${gm ? ", new place" : ""}).</p>`;
   }
   rowHTML(x, {showDistrict = false} = {}) {
     return `<button type="button" class="nca-row${x.hidden ? " is-hidden" : ""}" data-goto="${esc(x.id)}" title="${esc(x.name)}">
       <span class="nca-code"${x.builtin ? ` style="background:${DISTRICTS[x.district]?.color ?? "#b3271f"};color:#000"` : ` style="background:transparent"`}>${x.builtin ? esc(x.code) : `<i class="fas fa-${esc(x.icon || "location-dot")}" style="color:${esc(x.color || "#ffd400")}"></i>`}</span>
       <span class="nca-name">${esc(x.name)}${showDistrict && DISTRICTS[x.district] ? ` <small>· ${esc(districtName(x.district))}</small>` : ""}</span>
-      <span class="nca-rcats">${catsOf(x).map(c => `<span title="${esc(CATEGORIES[c].label)}">${catIcon(c)}</span>`).join("")}</span>
+      <span class="nca-rcats">${linesOf(x).map(l => `<span class="nca-swatch" style="background:${lineColor(l)}" title="${esc(l.name)}"></span>`).join("")}${catsOf(x).map(c => `<span title="${esc(CATEGORIES[c].label)}">${catIcon(c)}</span>`).join("")}</span>
       ${x.hidden ? `<i class="fas fa-eye-slash" title="Hidden from players"></i>` : ""}</button>`;
   }
   searchHTML() {
     const q = this.query.toLowerCase();
-    const hits = allPlaces().filter(x => `${x.code ?? ""} ${x.name} ${x.desc ?? ""} ${districtName(x.district)} ${catsOf(x).map(c => CATEGORIES[c].label).join(" ")}`.toLowerCase().includes(q));
+    const hits = allPlaces().filter(x => `${x.code ?? ""} ${x.name} ${x.desc ?? ""} ${districtName(x.district)} ${catsOf(x).map(c => CATEGORIES[c].label).join(" ")} ${linesOf(x).map(l => l.name).join(" ")}`.toLowerCase().includes(q));
     const dists = Object.entries(DISTRICTS).filter(([k, d]) => d.name.toLowerCase().includes(q) || d.gangs.toLowerCase().includes(q) || d.security.toLowerCase().includes(q));
     return `${dists.length ? `<div class="nca-h">Districts</div><div class="nca-list">${dists.map(([k, d]) => `<button type="button" class="nca-row" data-district="${k}" title="${esc(districtName(k))}"><span class="nca-swatch" style="background:${d.color}"></span><span class="nca-code">${k}</span><span class="nca-name">${esc(d.name)}</span></button>`).join("")}</div>` : ""}
       <div class="nca-h">${hits.length} place${hits.length === 1 ? "" : "s"}</div><div class="nca-list">${hits.slice(0, 150).map(x => this.rowHTML(x, {showDistrict: true})).join("")}</div>`;
@@ -1490,7 +1633,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       <div class="nca-card" style="border-left-color:${d?.color ?? "#c4a062"}">
         <div class="nca-card-title" data-goto="${esc(x.id)}" title="${esc(x.name)}">${x.builtin ? `<span class="nca-code big" style="background:${d?.color ?? "#b3271f"};color:#000">${esc(x.code)}</span>` : `<i class="fas fa-${esc(x.icon || "location-dot")}" style="color:${esc(x.color || "#ffd400")}"></i>`} ${esc(x.name)}</div>
         ${d ? `<button type="button" class="nca-link" data-district="${x.district}"><span class="nca-swatch" style="background:${d.color}"></span>${esc(districtName(x.district))}${d.danger ? ` <span class="nca-danger-chip">${esc(d.danger)}</span>` : ""}</button>` : ""}
-        <div class="nca-chips">${catsOf(x).map(c => `<button type="button" class="nca-chip" data-cat="${c}">${catIcon(c)} ${esc(CATEGORIES[c].label)}</button>`).join("")}</div>
+        <div class="nca-chips">${catsOf(x).map(c => `<button type="button" class="nca-chip" data-cat="${c}">${catIcon(c)} ${esc(CATEGORIES[c].label)}</button>`).join("")}${linesOf(x).map(l => `<button type="button" class="nca-chip" data-tline="${l.id}"><span class="nca-swatch" style="background:${lineColor(l)}"></span> ${esc(l.name)}</button>`).join("")}</div>
         ${x.hidden ? `<div class="nca-hidden-note"><i class="fas fa-eye-slash"></i> Hidden from players</div>` : ""}
         ${(() => { const pins = pinsOnPlace(x); return pins.length ? `<div class="nca-pinned"><i class="fas fa-thumbtack"></i> Marked by ${pins.map(h => `<span style="--uc:${esc(userColor(h.u))}">${esc(h.u.name)}</span>`).join("")}</div>` : ""; })()}
         <p class="nca-desc">${esc(x.desc || "—")}</p>
@@ -1514,7 +1657,12 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   }
   panelClick(ev) {
     const t = ev.target.closest("button"); if (!t) return;
-    if (t.dataset.file) return {savePois, loadPois, saveMap, loadMap, saveStreetMap, loadStreetMap}[t.dataset.file]?.();
+    if (t.dataset.file) return {savePois, loadPois, saveMap, loadMap, saveStreetMap, loadStreetMap, saveTransit, loadTransit: () => loadTransit(null, mapRatio(), districtAt)}[t.dataset.file]?.();
+    const eye = ev.target.closest("[data-teye]")?.dataset.teye ?? t.dataset.tshow;
+    if (eye) return this.toggleLine(eye);
+    if (t.dataset.tedit) return this.editLine(t.dataset.tedit);
+    if (t.dataset.tline) return this.selectLine(t.dataset.tline);
+    if (t.dataset.tadd) return this.setMode("add", t.dataset.tadd);
     if (t.dataset.new) return t.dataset.new === "cat" ? this.editCategory() : this.setMode("add");
     if (t.dataset.catedit) return this.editCategory(t.dataset.catedit);
     if (t.dataset.catdelete) return this.deleteCategory(t.dataset.catdelete);
@@ -1588,10 +1736,11 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     if (ok) await deletePoi(x);
   }
   /** edit a place (built-in: name, categories, description, GM notes, hidden) or create one at pt */
-  editPlace(x, pt = null) {
+  editPlace(x, pt = null, line = null) {
     if (!isGM()) return;
-    const isNew = !x, builtin = !!x?.builtin;
-    x ??= {name: "", desc: "", notes: "", hidden: false, icon: "location-dot", color: "#ffd400", cats: [], district: districtAt(pt.x, pt.y) ?? ""};
+    const isNew = !x, builtin = !!x?.builtin, onLine = lineById(line);   // line: a new station of this line
+    x ??= {name: "", desc: "", notes: "", hidden: false, icon: "location-dot", color: "#ffd400", cats: [], district: districtAt(pt.x, pt.y) ?? "",
+      ...(onLine ? {icon: "train-subway", color: lineColor(onLine), lines: [line], cats: CATEGORIES.ncart ? ["ncart"] : []} : {})};
     const cats = catsOf(x);
     const content = `<form class="nca-edit">
       <div class="form-group"><label>Name</label><div class="form-fields"><input type="text" name="name" value="${esc(x.rawName ?? x.name)}" placeholder="Unnamed place">${clearButton("name")}</div></div>
@@ -1601,6 +1750,8 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       ${!hasDistricts() ? "" : `<div class="form-group"><label>District</label><select name="district"><option value="">— none —</option>${Object.entries(DISTRICTS).map(([k, d]) => `<option value="${k}"${k === x.district ? " selected" : ""}>${k}${d.name ? ` – ${esc(d.name)}` : ""}</option>`).join("")}</select></div>`}`}
       <div class="form-group stacked"><label>Categories</label><div class="nca-catpick">${Object.entries(CATEGORIES).map(([c, v]) =>
         `<label><input type="checkbox" name="cat" value="${c}"${cats.includes(c) ? " checked" : ""}> ${catIcon(c)} ${esc(v.label)}</label>`).join("")}</div></div>
+      ${!TRANSIT.length ? "" : `<div class="form-group stacked"><label>Station of transit lines</label><div class="nca-catpick">${TRANSIT.map(l =>
+        `<label><input type="checkbox" name="line" value="${l.id}"${x.lines?.includes(l.id) ? " checked" : ""}> <span class="nca-swatch" style="background:${lineColor(l)}"></span> ${esc(l.name)}</label>`).join("")}</div></div>`}
       <div class="form-group stacked"><label>Description (players see it) ${clearButton("desc")}</label><textarea name="desc" rows="4">${esc(x.desc)}</textarea></div>
       <div class="form-group stacked"><label>GM notes (only you) ${clearButton("notes")}</label><textarea name="notes" rows="3">${esc(x.notes)}</textarea></div>
       <div class="form-group"><label>Hidden from players</label><input type="checkbox" name="hidden"${x.hidden ? " checked" : ""}></div>
@@ -1610,6 +1761,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       const f = (html[0] ?? html).querySelector("form");
       const data = {name: f.elements.name.value.trim(), desc: f.desc.value.trim(), notes: f.notes.value.trim(), hidden: f.hidden.checked,
         cats: [...f.querySelectorAll("[name=cat]:checked")].map(i => i.value)};
+      if (TRANSIT.length) { const ids = [...f.querySelectorAll("[name=line]:checked")].map(i => i.value); if (ids.length || x.lines) data.lines = ids; }
       if (!builtin) Object.assign(data, {icon: f.icon.value, color: f.color.value, district: f.district?.value ?? x.district ?? ""});
       return data;
     };
@@ -1619,7 +1771,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
         if (isNew) {
           const c = custom(), id = foundry.utils.randomID();
           c.places = [...c.places, {id, x: pt.x, y: pt.y, ...data}];
-          this.nav = [{type: "home"}, {type: "place", id}];
+          this.nav = [{type: "home"}, ...(onLine ? [{type: "line", id: line}] : []), {type: "place", id}];
           await saveCustom(c);
         } else await this.patchPlace(x, data);
       }},
@@ -1628,7 +1780,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       }}} : {}),
       cancel: {icon: '<i class="fas fa-times"></i>', label: "Cancel"},
     };
-    new Dialog({title: isNew ? "New place" : `Edit: ${x.name}`, content, buttons, default: "save", render: clearButtons}, {width: 460}).render(true);
+    new Dialog({title: onLine ? `New station: ${onLine.name}` : isNew ? "New place" : `Edit: ${x.name}`, content, buttons, default: "save", render: clearButtons}, {width: 460}).render(true);
   }
   /** GM: rename a category, change its icon – or create one (c = null) */
   editCategory(c = null) {
@@ -1681,7 +1833,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     if (!isGM()) return;
     if (!this.usable) return this.minimized ? this.maximize().then(() => this.usable && this.showToPlayers({open})) : undefined;   // a minimized map has no view to share
     const r = this.route;
-    const payload = {action: open ? "show" : "sync", view: this.sharedView(), nav: this.nav, showAll: this.showAll,
+    const payload = {action: open ? "show" : "sync", view: this.sharedView(), nav: this.nav, showAll: this.showAll, transit: this.showTransit ? {off: [...this.transitOff]} : null,
       route: r?.from && r?.to ? {from: r.from, to: r.to, points: r.points ?? null, km: r.km ?? null, uid: r.uid ?? game.user.id} : null};
     game.socket.emit(`module.${MOD}`, payload);
     if (open) notify("NC Navigator opened for all players.");
@@ -1716,6 +1868,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     if (Array.isArray(data.nav) && data.nav.length) this.nav = data.nav.filter(n => n.type !== "place" || placeById(n.id));
     if (!this.nav.length) this.nav = [{type: "home"}];
     this.showAll = !!data.showAll;
+    this.showTransit = !!data.transit; this.transitOff = new Set(Array.isArray(data.transit?.off) ? data.transit.off : []);
     this.route = data.route ?? null;
     this.query = ""; this.el.q.value = "";
     if (data.view) { const s = this.fitScale() * (data.view.z || 1); this.centerOn(data.view.x, data.view.y, s); }
@@ -1767,6 +1920,7 @@ function refreshMarks() {
 Hooks.once("init", () => {
   game.settings.register(MOD, "custom", {scope: "world", config: false, type: Object, default: {places: [], edits: {}}, onChange: refreshMap});
   game.settings.register(MOD, "data", {scope: "world", config: false, type: Object, default: {}, onChange: () => { readData(); NavigatorMap.instance?.dataChanged(); }});
+  game.settings.register(MOD, "transit", {scope: "world", config: false, type: Object, default: {}, onChange: () => { const before = TRANSIT.map(l => l.shapes.length + l.id).join(); readTransit(); NavigatorMap.instance?.transitChanged(before !== TRANSIT.map(l => l.shapes.length + l.id).join()); }});
   game.settings.register(MOD, "scenes", {scope: "world", config: false, type: Object, default: {}, onChange: refreshMap});
   game.settings.register(MOD, "journals", {scope: "world", config: false, type: Object, default: {}, onChange: refreshMap});
   game.settings.register(MOD, "mapImage", {
@@ -1790,13 +1944,13 @@ Hooks.once("init", () => {
   // buttons in the module settings: the "window" of such a menu only starts the action (which asks first)
   const menu = run => class extends foundry.appv1.api.FormApplication { render() { run(); return this; } async _updateObject() {} };
   game.settings.registerMenu(MOD, "removeMap", {name: "Remove current map", label: "Remove current map", icon: "fas fa-trash", restricted: true, type: menu(removeMap),
-    hint: "Removes map image and street map from this world. Places and districts stay – the zones work again with the next maps. You can save the map first."});
+    hint: "Removes map image and street map from this world. Places, districts and transit lines stay – the zones work again with the next maps. You can save the map first."});
   game.settings.registerMenu(MOD, "removePois", {name: "Delete all POIs", label: "Delete all POIs", icon: "fas fa-trash", restricted: true, type: menu(removePois),
     hint: "Deletes all places with their texts, notes and links from this world – on request names and texts of the districts as well. Zones, map and categories stay. You can save the POIs first."});
   game.keybindings.register(MOD, "open", {name: "Open NC Navigator", editable: [], onDown: () => { openMap(); return true; }});
 });
 Hooks.once("ready", () => {
-  readData();
+  readData(); readTransit();
   game.socket.on(`module.${MOD}`, data => {
     if (data?.action === "show" && !isGM()) openMap(data);
     if (data?.action === "close" && !isGM()) NavigatorMap.instance?.close();
@@ -1807,7 +1961,8 @@ Hooks.once("ready", () => {
     if (data?.action === "blink" && data.uid) NavigatorMap.instance?.setBlink(data.uid, data.key ?? null);   // only if the map is open
     if (data?.action === "ping" && Number.isFinite(data.x) && Number.isFinite(data.y)) { const app = NavigatorMap.instance; if (app?.el && app.view) app.ping(data); }
   });
-  globalThis.NCNavigator = {open: openMap, version: VERSION, savePois, loadPois, removePois, saveMap, loadMap, saveStreetMap, loadStreetMap, removeMap};
+  globalThis.NCNavigator = {open: openMap, version: VERSION, savePois, loadPois, removePois, saveMap, loadMap, saveStreetMap, loadStreetMap, removeMap,
+    saveTransit, loadTransit: file => loadTransit(file ?? null, mapRatio(), districtAt)};
 });
 Hooks.on("updateUser", (_user, change) => { if (foundry.utils.hasProperty(change, `flags.${MOD}`) || foundry.utils.hasProperty(change, `flags.-=${MOD}`)) refreshMarks(); });
 // the PopOut module moves the window into its own document: Escape has to work there as well
