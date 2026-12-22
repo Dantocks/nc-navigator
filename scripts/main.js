@@ -8,7 +8,7 @@ import {cleanTransit, loadTransit, saveTransit, changeLine, lineColor, shapeColo
 import {railRoute, clearRail} from "./rail.js";
 
 const MOD = "nc-navigator";
-const VERSION = "0.7.7";
+const VERSION = "0.7.8";
 // the map in map units: always 4000 wide, the height follows the proportions of the GM's image (see setMapSize)
 const IMG = {w: 4000, h: 3000};
 // numbered places, categories and the names of the districts come from a POI file or the GM (world setting "data")

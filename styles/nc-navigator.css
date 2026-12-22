@@ -293,8 +293,8 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca.is-collapsed .nca-h { margin: 8px 0 4px; font-size: 0; text-align: center; }
 .nca.is-collapsed .nca-h i { margin: 0; font-size: 14px; }
 .nca.is-collapsed .nca-h:not(:has(i, .nca-swatch)) { height: 1px; margin: 8px 4px; background: var(--n-line); }
-.nca.is-collapsed .nca-back button { display: block; width: 100%; padding: 3px 0; font-size: 0; }
-.nca.is-collapsed .nca-back i { font-size: 13px; }
+.nca.is-collapsed .nca-back button { display: flex; align-items: center; justify-content: center; gap: 0; width: 100%; height: 26px; min-height: 26px; padding: 0; font-size: 0; }
+.nca.is-collapsed .nca-back i { margin: 0; font-size: 13px; }
 /* v0.9.14: list in the Journal / Battlemap window */
 .nca-journal-pick select { color: var(--n-text) !important; background: var(--n-input) !important; border: 1px solid var(--n-border) !important; scrollbar-width: thin; }
 :is(.nca-journal-pick, .nca-edit) option { color: var(--n-text) !important; background: var(--n-input) !important; }
@@ -359,7 +359,7 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-files button:hover { background: var(--n-hover); box-shadow: none; }
 .nca-files i { color: var(--n-gold); }
 .nca.is-collapsed .nca-files { grid-template-columns: 1fr; }
-.nca.is-collapsed .nca-files button { font-size: 0; }
+.nca.is-collapsed .nca-files button { display: flex; align-items: center; justify-content: center; gap: 0; width: 100%; height: 26px; min-height: 26px; padding: 0; font-size: 0; }   /* without text the height has to be given */
 .nca.is-collapsed .nca-files i { margin: 0; font-size: 14px; }
 .nca-check { display: flex; align-items: center; gap: 6px; }
 /* district zones only with a map image */
