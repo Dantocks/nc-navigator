@@ -53,7 +53,7 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-viewport { position: absolute; inset: 0; overflow: hidden; background: #22262f; cursor: grab; touch-action: none; }
 .nca-viewport.is-dragging { cursor: grabbing; }
 .nca-viewport.is-picking, .nca-viewport.is-picking .nca-hit { cursor: crosshair; }
-.nca-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; --inv: 1; }
+.nca-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; --inv: 1; --ico: 1; --lab: 1; --up: 1; }   /* --ico: icons, --lab: names, --up: names inside of icons */
 .nca-stage > img { position: absolute; left: 0; top: 0; max-width: none; border: none; user-select: none; pointer-events: none; }
 .nca-route { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
 .nca-route polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -67,10 +67,11 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-transit { position: absolute; left: 0; top: 0; overflow: hidden; pointer-events: none; }
 .nca-transit path { stroke-linejoin: round; }
 .nca-transit g[data-line] { opacity: 0; transition: opacity .15s; }
-.nca-transit g[data-line]:is(.is-shown, .is-hover) { opacity: 1; }
+.nca-transit g[data-line]:is(.is-shown, .is-hover) { opacity: var(--lo, 1); }
+.nca-transit g[data-line].is-shown.is-hover { opacity: 1; }
 .nca-transit g.is-hover { filter: brightness(calc(1 + 0.2 * var(--hf, 1))) drop-shadow(0 0 calc(4px * var(--inv) * var(--hf, 1)) var(--tc)); }
 /* stations: places on a line, small dots in its colours, only visible together with it */
-.nca-stop { position: absolute; width: 14px; height: 14px; box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; background: var(--tc); box-shadow: 0 0 0 2px #000; cursor: pointer; z-index: 1; transform: translate(-50%, -50%) scale(var(--inv)); }
+.nca-stop { position: absolute; width: 14px; height: 14px; box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; background: var(--tc); box-shadow: 0 0 0 2px #000; cursor: pointer; z-index: 1; transform: translate(-50%, -50%) scale(var(--ico)); }
 .nca-stop.is-off:not(.is-on, .is-sel, .is-marked, .is-blink) { display: none; }
 .nca-stop:hover { box-shadow: 0 0 0 2px #000, 0 0 10px 4px #fff; }
 .nca-stop.is-sel { box-shadow: 0 0 0 2px #000, 0 0 0 5px #00f0ff; z-index: 2; }
@@ -103,24 +104,28 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-hit.is-sel { outline: 3px solid #00f0ff; box-shadow: 0 0 14px 5px rgba(0, 240, 255, .8); }
 .nca-hit.is-marked { outline: 3px solid var(--mc); box-shadow: 0 0 12px 4px var(--mc); }
 .nca-pin.is-marked { filter: drop-shadow(0 0 5px var(--mc)) drop-shadow(0 0 2px #000); }
-.nca-pmark { position: absolute; transform: translate(-50%, 0) scale(var(--inv)); transform-origin: 50% 0; pointer-events: none !important; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; max-width: 220px; z-index: 2; }
+.nca-pmark { position: absolute; transform: translate(-50%, 0) scale(var(--lab)); transform-origin: 50% 0; pointer-events: none !important; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; max-width: 220px; z-index: 2; }
 .nca-pmark span { padding: 0 6px; font-size: 11px; font-weight: bold; white-space: nowrap; color: #fff; background: var(--uc); border-radius: 8px; text-shadow: 0 0 2px #000, 0 0 2px #000; box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
 .nca-hit.is-hl { outline: 2px solid #ffd400; box-shadow: 0 0 12px 4px rgba(255, 212, 0, .7); }
 .nca-hit.is-hidden { background: repeating-linear-gradient(45deg, rgba(0,0,0,.55) 0 4px, rgba(255,255,255,.18) 4px 8px); }
 
 /* own places, markers: keep their size on screen */
-.nca-pin { position: absolute; transform: translate(-50%, -100%) scale(var(--inv)); transform-origin: 50% 100%; }
-.nca-marker { position: absolute; transform: translate(-50%, -50%) scale(var(--inv)); transform-origin: 50% 50%; }
+.nca-pin { position: absolute; transform: translate(-50%, -100%) scale(var(--ico)); transform-origin: 50% 100%; }
+.nca-marker { position: absolute; transform: translate(-50%, -50%) scale(var(--ico)); transform-origin: 50% 50%; }
 .nca-pin { font-size: 30px; color: var(--c); cursor: pointer; filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 3px #000); }
+/* own images as symbols */
+.nca-ico { width: 1.2em; height: 1.2em; margin: 0; border: none; object-fit: contain; vertical-align: middle; user-select: none; }
+.nca-pin .nca-ico { display: block; }
+.nca-code .nca-ico { width: 20px; height: 20px; }
 .nca-pin.is-sel { filter: drop-shadow(0 0 6px #00f0ff) drop-shadow(0 0 2px #000); }
 .nca-pin.is-dim { opacity: .35; }
 .nca-pin.is-hidden { opacity: .55; }
 .nca-marker { display: flex; flex-direction: column; align-items: center; pointer-events: auto; cursor: default; }
-.nca-marker span { margin-top: 2px; padding: 0 5px; font-size: 11px; font-weight: bold; white-space: nowrap; color: #fff; background: rgba(0,0,0,.75); border-radius: 3px; }
+.nca-marker span { margin-top: 2px; padding: 0 5px; font-size: 11px; font-weight: bold; white-space: nowrap; color: #fff; background: rgba(0,0,0,.75); border-radius: 3px; transform: scale(var(--up, 1)); transform-origin: 50% 0; }
 .nca-marker.is-party i { font-size: 26px; color: #00f0ff; padding: 6px; background: rgba(0,0,0,.75); border: 2px solid #00f0ff; border-radius: 50%; box-shadow: 0 0 12px #00f0ff; }
 .nca-marker.is-user b { display: grid; place-items: center; width: 26px; height: 26px; font-size: 14px; color: #fff; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 6px #000; }
 .nca-marker.is-start i, .nca-marker.is-goal i { font-size: 24px; color: var(--rc, #00f0ff); filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 4px #000); }
-.nca-marker.is-start, .nca-marker.is-goal { transform: translate(-15%, -100%) scale(var(--inv)); transform-origin: 15% 100%; }
+.nca-marker.is-start, .nca-marker.is-goal { transform: translate(-15%, -100%) scale(var(--ico)); transform-origin: 15% 100%; }
 
 /* ---------- toolbar, hint, route box, menu ---------- */
 .nca-hint { position: absolute; top: 66px; left: 50%; transform: translateX(-50%); padding: 4px 12px; font-weight: bold; color: #001014; background: #00f0ff; border-radius: 4px; pointer-events: none; }
@@ -196,9 +201,9 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-pt span { border-bottom: 2px solid var(--uc); }
 .nca-pt .nca-pt-dot { display: grid; place-items: center; width: 26px; height: 26px; font-size: 14px; color: #fff; background: var(--uc); border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 6px #000; text-shadow: 0 0 2px #000; }
 .nca-pt .nca-pt-we { font-size: 22px; color: var(--uc); padding: 6px; background: rgba(0,0,0,.75); border: 2px solid var(--uc); border-radius: 50%; box-shadow: 0 0 10px var(--uc); }
-.nca-pt.is-pin { transform: translate(-50%, -100%) scale(var(--inv)); transform-origin: 50% 100%; flex-direction: column-reverse; }
+.nca-pt.is-pin { transform: translate(-50%, -100%) scale(var(--ico)); transform-origin: 50% 100%; flex-direction: column-reverse; }
 .nca-pt .nca-pt-pin { font-size: 28px; color: var(--uc); filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 3px #000); }
-.nca-pt.is-pin span { margin: 0 0 2px; }
+.nca-pt.is-pin span { margin: 0 0 2px; transform-origin: 50% 100%; }
 .nca-pt.is-sel .nca-pt-dot, .nca-pt.is-sel .nca-pt-we { outline: 3px solid #00f0ff; outline-offset: 2px; }
 .nca-pt.is-sel .nca-pt-pin { filter: drop-shadow(0 0 6px #00f0ff) drop-shadow(0 0 2px #000); }
 .nca-pt-meta { font-size: 12px; color: var(--n-muted); margin: 2px 0 6px; }
@@ -385,6 +390,13 @@ section[data-category="nc-navigator"]:has(> .nca-set-group) { gap: 8px; }
 .nca-set-group > .form-group[hidden] { display: none; }
 .nca-colors { display: flex; flex-direction: column; gap: 3px; max-height: 60vh; overflow-y: auto; padding-right: 4px; }
 .nca-colors .notes { margin: 0 0 6px; }
+.nca-timerow { display: grid; grid-template-columns: 14px minmax(0, 1fr) 70px 70px 84px 90px; align-items: center; gap: 8px; }
+.nca-travelrow { display: grid; grid-template-columns: 22px minmax(0, 1fr) 74px 74px 74px; align-items: center; gap: 8px; }
+.nca-travelrow > i { text-align: center; }
+.nca-travelhead { margin-top: 10px !important; }
+.nca-colrow select { flex: 0 0 110px; height: 26px; }
+:is(.nca-timerow, .nca-travelrow) input { height: 26px; margin: 0; text-align: center; }
+:is(.nca-timerow, .nca-travelrow) b { text-align: center; font-size: 12px; }
 .nca-colrow { display: flex; align-items: center; gap: 8px; }
 .nca-colrow .nca-code { flex: 0 0 26px; text-align: center; border-radius: 3px; font-weight: bold; }
 .nca-colname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

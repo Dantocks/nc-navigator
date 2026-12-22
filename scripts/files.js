@@ -15,6 +15,8 @@ const download = (data, name) => foundry.utils.saveDataToFile(JSON.stringify(dat
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
 const str = v => typeof v === "string" ? v : "";
 const KEY = /^[A-Za-z0-9_-]{1,32}$/, ICON = /^[a-z0-9-]{1,40}$/, COLOR = /^#[0-9a-f]{3,8}$/i, PATH = /^[MLHVCSQTZ\d\s,.+-]+$/i;
+/** the path of an own image: a file in Foundry or a web address */
+export const imagePath = v => typeof v === "string" && v.length <= 500 && !/^\s*(javascript|data|blob|file):|["<>]/i.test(v) ? v.trim() : "";
 const pos = v => typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : null;
 const entries = (v, fn) => Object.fromEntries(Object.entries(isObj(v) ? v : {}).filter(([k]) => KEY.test(k) && k !== "__proto__").map(([k, x]) => [k, fn(x, k)]).filter(([, x]) => x !== null));
 const keys = v => (Array.isArray(v) ? v : []).filter(k => typeof k === "string" && KEY.test(k));
@@ -36,6 +38,13 @@ export function cleanData(d) {
     noCategories: d?.noCategories === true,   // the GM deleted all categories: do not bring the default ones back
   };
 }
+/** the world setting "travel": minutes per district for every way to travel, by the security level of the district (high, medium, low) – all entered by the GM */
+export const LEVELS = ["high", "medium", "low"], WAYS = ["foot", "bike", "car", "av", "train"];
+export function cleanTravel(v) {
+  const min = x => typeof x === "number" && x > 0 && x <= 1440 ? x : null;
+  return {times: Object.fromEntries(WAYS.map(w => [w, LEVELS.map((_, i) => min(v?.times?.[w]?.[i]))])), levels: entries(v?.levels, x => LEVELS.includes(x) ? x : null)};
+}
+const hasTravel = t => Object.keys(t.levels).length > 0 || WAYS.some(w => t.times[w].some(Boolean));
 export const categoriesOf = data => Object.keys(data.categories).length || data.noCategories ? data.categories : DEFAULT_CATEGORIES;
 
 const TEXTS = ["name", "desc", "manager", "security", "gangs", "danger"];
@@ -50,7 +59,7 @@ const textCount = districts => Object.values(districts).filter(d => TEXTS.some(t
 const mergeDistricts = (old, add) => ({...old, ...Object.fromEntries(Object.entries(add).map(([k, d]) => [k, !old[k] ? d : {...d, ...Object.fromEntries(TEXTS.map(t => [t, d[t] || old[k][t]]))}]))});
 const okId = v => typeof v === "string" && v.length > 0 && v.length <= 100;
 const cleanOwn = v => list(v, x => !okId(x.id) || pos(x.x) === null || pos(x.y) === null ? null
-  : {id: x.id, name: str(x.name), desc: str(x.desc), notes: str(x.notes), hidden: !!x.hidden, icon: ICON.test(x.icon) ? x.icon : "location-dot",
+  : {id: x.id, name: str(x.name), desc: str(x.desc), notes: str(x.notes), hidden: !!x.hidden, icon: ICON.test(x.icon) ? x.icon : "location-dot", ...(imagePath(x.img) ? {img: imagePath(x.img)} : {}),
     color: COLOR.test(x.color) ? x.color : "#ffd400", cats: keys(x.cats), district: KEY.test(str(x.district)) ? x.district : "", ...lineKeys(x), x: pos(x.x), y: pos(x.y)});
 const cleanEdits = v => entries(v, x => !isObj(x) ? null : {
   ...(typeof x.name === "string" ? {name: x.name} : {}), ...(typeof x.desc === "string" ? {desc: x.desc} : {}), ...(typeof x.notes === "string" ? {notes: x.notes} : {}),
@@ -99,7 +108,7 @@ export function savePois() {
   const data = cleanData(get("data")), {places, categories, noCategories} = data, {districts, districtPaths} = districtsOf(data), c = get("custom") ?? {}, own = c.places ?? [], transit = cleanTransit(get("transit")), nl = transit.lines.length;
   const n = own.length + places.length, nd = Object.keys(districts).length;
   if (!n && !nl && !textCount(districts)) { say("there are no POIs to save yet.", "warn"); return false; }
-  download({type: POIS, format: FORMAT, widthKm: get("mapWidthKm"), places, categories, noCategories, ownPlaces: own, edits: c.edits ?? {}, districts, districtPaths, ...(nl ? {transit} : {}), journals: get("journals") ?? {}, scenes: get("scenes") ?? {}}, `nc-navigator_POIs_${stamp()}.json`);
+  download({type: POIS, format: FORMAT, widthKm: get("mapWidthKm"), places, categories, noCategories, ownPlaces: own, edits: c.edits ?? {}, districts, districtPaths, ...(nl ? {transit} : {}), ...(hasTravel(cleanTravel(get("travel"))) ? {travel: cleanTravel(get("travel"))} : {}), journals: get("journals") ?? {}, scenes: get("scenes") ?? {}}, `nc-navigator_POIs_${stamp()}.json`);
   say(`${n} places, ${nd} districts${nl ? ` and ${nl} transit lines` : ""} saved.`);
   return true;
 }
@@ -110,6 +119,12 @@ export async function loadPois(file = null) {
   let own = cleanOwn(d.ownPlaces), edits = cleanEdits(d.edits);
   const data = cleanData(d), transit = cleanTransit(d.transit), nl = transit.lines.length, journals = cleanLinks(d.journals), scenes = cleanLinks(d.scenes);
   const num = x => Object.keys(x).length, count = data.places.length + own.length, nd = num(data.districts);
+  const travel = cleanTravel(d.travel), withTravel = hasTravel(travel);
+  const takeTravel = async () => {   // what the file does not contain stays
+    const t = cleanTravel(get("travel"));
+    await set("travel", {times: Object.fromEntries(WAYS.map(w => [w, travel.times[w].map((x, i) => x ?? t.times[w][i])])), levels: {...t.levels, ...travel.levels}});
+  };
+  if (!count && !nd && !nl && withTravel) { await takeTravel(); return say("travel times per district loaded."); }
   if (!count && !nd && !nl) return say("the file contains no usable places, districts or transit lines.", "error");
   const now = () => ({data: cleanData(get("data")), custom: get("custom") ?? {}, journals: get("journals") ?? {}, scenes: get("scenes") ?? {}});
   let old = now();
@@ -136,6 +151,7 @@ export async function loadPois(file = null) {
   await set("data", !add ? data : {places: join(old.data.places, data.places, "code"), categories, noCategories: !Object.keys(categories).length,
     districts: mergeDistricts(old.data.districts, data.districts), districtPaths: {...old.data.districtPaths, ...data.districtPaths}});
   const km = Number(d.widthKm); if ((!had || !add) && km >= 2 && km <= 60) await set("mapWidthKm", km);
+  if (withTravel) await takeTravel();
   const lost = journals.lost + scenes.lost;
   say(`${count} places, ${nd} districts${nl ? ` and ${nl} transit lines` : ""} loaded.`);
   if (lost) say(`${lost} journal / battlemap links were left out – they do not exist in this world.`, "warn");

@@ -11,6 +11,9 @@ const num = v => typeof v === "number" && Number.isFinite(v);
 const list = (v, max, fn) => (Array.isArray(v) ? v : []).filter(isObj).slice(0, max).map(fn).filter(Boolean);
 const text = v => typeof v === "string" ? v.trim().slice(0, 100) : "";
 const round = v => Number(v.toPrecision(9));
+/** times of a line for the routes by train: speed (km/h), stop and change (minutes), flat: minutes per district when travel times go by district – only what differs from the module settings */
+export const TIMES = {kmh: [1, 1000], stop: [0, 120], change: [0, 240], flat: [1, 600]};
+export const timesOf = x => Object.fromEntries(Object.entries(TIMES).filter(([k, [lo, hi]]) => num(x?.[k]) && x[k] >= lo && x[k] <= hi).map(([k]) => [k, x[k]]));
 
 /** the world setting "transit": lines with shapes (path data + matrix onto the map, 0–1 in both directions) and stations (0–1); ratio: width / height of the drawing.
  *  src: name of the layer in the file; name, desc, tint (own colour, empty = as drawn) and ride (routes may use it) can be edited in the map */
@@ -20,7 +23,7 @@ export function cleanTransit(v) {
     const shapes = list(x.shapes, MAX.shapes, s => typeof s.d !== "string" || s.d.length > MAX.d || !PATH.test(s.d) || !Array.isArray(s.m) || s.m.length !== 6 || !s.m.every(num) ? null
       : {d: s.d, m: s.m, fill: HEX.test(s.fill) ? s.fill : "", stroke: HEX.test(s.stroke) ? s.stroke : "", w: num(s.w) && s.w > 0 ? s.w : 1});
     return !shapes.length ? null : {id: idOf(x.id, i), name: text(x.name) || `Line ${i + 1}`, src: text(x.src) || text(x.name), desc: typeof x.desc === "string" ? x.desc.slice(0, 20000) : "",
-      color: HEX.test(x.color) ? x.color : "#ffffff", tint: HEX.test(x.tint) ? x.tint : "", ride: x.ride !== false, shapes,
+      color: HEX.test(x.color) ? x.color : "#ffffff", tint: HEX.test(x.tint) ? x.tint : "", ride: x.ride !== false, ...timesOf(x), shapes,
       stations: list(x.stations, MAX.stations, s => !num(s.x) || !num(s.y) || s.x < 0 || s.x > 1 || s.y < 0 || s.y > 1 ? null : {name: text(s.name), x: s.x, y: s.y})};
   })};
 }
@@ -174,7 +177,7 @@ export async function loadTransit(file = null, ratio = 0, districtAt = () => nul
     const old = current().lines;
     t.lines = t.lines.map(l => {
       const o = old.find(x => x.src === l.src);
-      return o ? {...l, id: o.id, name: o.name, desc: o.desc || l.desc, tint: o.tint, ride: o.ride} : {...l, id: foundry.utils.randomID(12)};
+      return o ? {...l, id: o.id, name: o.name, desc: o.desc || l.desc, tint: o.tint, ride: o.ride, ...timesOf(o)} : {...l, id: foundry.utils.randomID(12)};
     });
     const n = await addStations(t.lines, districtAt);
     await game.settings.set(MOD, "transit", {...t, lines: t.lines.map(l => ({...l, stations: []}))});
@@ -203,6 +206,12 @@ export function saveTransit() {
   foundry.utils.saveDataToFile(transitSVG(t), "image/svg+xml", `nc-navigator_Transit_${stamp()}.svg`);
   say(`${t.lines.length} transit lines saved.`);
   return true;
+}
+/** the own times of several lines at once: {id: {kmh, stop, change, flat}} – what is missing follows the module settings again */
+export async function changeTimes(times) {
+  if (!game.user.isGM) return;
+  const t = current();
+  await game.settings.set(MOD, "transit", {...t, lines: t.lines.map(l => { if (!times[l.id]) return l; const {kmh, stop, change, flat, ...rest} = l; return {...rest, ...timesOf(times[l.id])}; })});
 }
 /** change name, description or colour of a line */
 export async function changeLine(id, patch) {

@@ -109,11 +109,13 @@ function edgesOf(line, stations, ratio) {
   return edges;
 }
 
-/** the fastest connection between two stations: {legs: [{line, name, color, to, stops}], points, changes: [[x, y]], km, hours} – null when there is none.
- *  lines: [{id, name, color, shapes}], stationsOf(id): places on a line, km: width of the map, kmh, stop and change in minutes */
+/** the fastest connection between two stations: {legs: [{line, name, color, to, stops, at}], points, changes: [[x, y]], km, hours} – null when there is none.
+ *  lines: [{id, name, color, shapes, kmh?, stop?, change?}], stationsOf(id): places on a line, km: width of the map; kmh, stop and change (minutes)
+ *  count for lines without own values. The change time is the one of the line you change to. */
 export function railRoute(from, to, {lines, stationsOf, ratio, km, kmh, stop, change}) {
   if (!from || !to || from === to) return null;
-  const nodes = new Map(), names = new Map(), node = (id, line) => `${line}/${id}`;
+  const nodes = new Map(), names = new Map(), node = (id, line, out = false) => `${line}/${id}${out ? "/out" : ""}`;   // out: on the train that leaves the station
+  const own = new Map(lines.map(l => [l.id, {kmh: l.kmh ?? kmh, stop: l.stop ?? stop, change: l.change ?? change}]));
   const link = (a, b, e) => { if (!nodes.has(a)) nodes.set(a, []); nodes.get(a).push({to: b, ...e}); };
   const at = new Map();   // station → its lines
   for (const l of lines) {
@@ -121,15 +123,15 @@ export function railRoute(from, to, {lines, stationsOf, ratio, km, kmh, stop, ch
     if (cache.get(l.id)?.key !== key) cache.set(l.id, {key, edges: edgesOf(l, st, ratio)});
     for (const p of st) { names.set(p.id, p); at.set(p.id, [...(at.get(p.id) ?? []), l]); }
     for (const e of cache.get(l.id).edges) {
-      const h = e.len * km / kmh + stop / 60;
-      link(node(e.a, l.id), node(e.b, l.id), {h, km: e.len * km, line: l, id: e.b, points: e.points});
-      link(node(e.b, l.id), node(e.a, l.id), {h, km: e.len * km, line: l, id: e.a, points: [...e.points].reverse()});
+      const h = e.len * km / own.get(l.id).kmh;
+      link(node(e.a, l.id, true), node(e.b, l.id), {h, km: e.len * km, line: l, id: e.b, points: e.points});
+      link(node(e.b, l.id, true), node(e.a, l.id), {h, km: e.len * km, line: l, id: e.a, points: [...e.points].reverse()});
     }
   }
   if (!at.has(from) || !at.has(to)) return null;
-  for (const [id, ls] of at) for (const a of ls) for (const b of ls) if (a !== b) link(node(id, a.id), node(id, b.id), {h: Math.max(0, change - stop) / 60, change: true});
+  for (const [id, ls] of at) for (const a of ls) for (const b of ls) link(node(id, a.id), node(id, b.id, true), {h: (a === b ? own.get(a.id).stop : own.get(b.id).change) / 60, wait: true});
   const cost = new Map(), back = new Map(), done = new Set(), q = new Queue(), goals = new Set(at.get(to).map(l => node(to, l.id)));
-  for (const l of at.get(from)) { cost.set(node(from, l.id), 0); q.push(0, node(from, l.id)); }
+  for (const l of at.get(from)) { cost.set(node(from, l.id, true), 0); q.push(0, node(from, l.id, true)); }
   let end = null;
   while (q.size) {
     const [c, n] = q.pop(); if (done.has(n)) continue; done.add(n);
@@ -140,12 +142,11 @@ export function railRoute(from, to, {lines, stationsOf, ratio, km, kmh, stop, ch
   const steps = []; for (let n = end; back.has(n); n = back.get(n).n) steps.push(back.get(n).e);
   const legs = [], points = [], changes = []; let sum = 0;
   for (const e of steps.reverse()) {
-    if (e.change) continue;
+    if (e.wait) continue;
     let leg = legs.at(-1);
-    if (leg?.line !== e.line.id) { if (leg) changes.push(e.points[0]); legs.push(leg = {line: e.line.id, name: e.line.name, color: e.line.color, stops: 0}); }
+    if (leg?.line !== e.line.id) { if (leg) changes.push(e.points[0]); legs.push(leg = {line: e.line.id, name: e.line.name, color: e.line.color, stops: 0, at: Math.max(0, points.length - 1)}); }
     leg.stops++; leg.to = names.get(e.id).name; sum += e.km;
     points.push(...(points.length ? e.points.slice(1) : e.points));
   }
-  const n = legs.reduce((a, l) => a + l.stops, 0);
-  return {legs, points, changes, km: sum, hours: sum / kmh + ((n - legs.length) * stop + changes.length * change) / 60};
+  return {legs, points, changes, km: sum, hours: cost.get(end)};
 }

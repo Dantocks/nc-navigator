@@ -1,4 +1,4 @@
-# NC Navigator 0.7.8
+# NC Navigator 0.8.0
 
 An interactive city map window for **Foundry VTT V13**, for use with Cyberpunk RED – on **a map image you bring yourself**. Made for the map of the free *Night City Atlas* DLC by R. Talsorian Games.
 
@@ -34,7 +34,7 @@ Only use map images you are allowed to use, and only share them where you may.
 ## Features
 - **Open:** Token Controls (left toolbar) → map icon "NC Navigator", or a key binding of your choice in Configure Controls
 - **Map:** drag to move, mouse wheel to zoom, right-click for the menu
-- **Places** (GM): name, description, GM notes, categories, icon and colour; hide them from players, move or delete them. Lines like `Nearby: The market` at the end of a description are shown as a list, as on the district cards (transit lines too)
+- **Places** (GM): name, description, GM notes, categories, icon (from the category, chosen or an image of your own) and colour; hide them from players, move or delete them. Lines like `Nearby: The market` at the end of a description are shown as a list, as on the district cards (transit lines too)
 - **Save / Load POIs** and **Save / Load Map** (GM): everything in files, for backups or to move to another world (see below)
 - **Search and categories:** Bars & Clubs, Restaurants, Shops, Medical, Corporations, Gangs and more
 - **Shared marks (live):** a click on a place marks it for everybody, in the user's colour; another click removes the mark (players need a GM online to remove other users' marks)
@@ -58,7 +58,7 @@ In Foundry: **Add-on Modules → Install Module**, paste this link into **Manife
 https://github.com/Dantocks/nc-navigator/releases/latest/download/module.json
 ```
 
-Or by hand: unzip `nc-navigator_v0.7.8.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
+Or by hand: unzip `nc-navigator_v0.8.0.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
 
 ## Save and load
 Eight buttons for the GM at the bottom of the overview in the side panel:
@@ -82,6 +82,7 @@ Journal and battlemap links only work in the world they come from; links that do
 
 ## Edit and create
 - **Places:** open the card → **Edit**: name, description, GM notes, categories. The eraser next to a field deletes its text – a place may have no name and no description.
+- **Icon of a place:** *Icon from category* takes the icon of its first category and follows it, or choose one from the list. **Own image** shows an image of yours instead. A POI file only contains the path of the image, so pass the image files on as well.
 - **New place:** button **New place** (toolbar or overview), then click on the map, or right-click the map.
 - **Categories:** open one in the overview → **Edit** (name, icon) or **Delete** (its places stay). **New category** is in the overview.
 - **Districts:** open one → **Edit** (name, description, facts, colour) or **Delete texts** (name and texts go, the zone stays). The shape of a zone cannot be changed.
@@ -105,13 +106,27 @@ The settings are grouped in four sections that open and close; each user's open 
 | | **Map width (km)** | The scale, for distances and travel times (default 10 km). |
 | **Display** | **District zone strength** | How strongly the district zones are filled, for every user on their own screen (0–200 %, 0 = only outlines). |
 | | **Hover strength** | How strongly a zone is filled (the outline stays) and a transit line glows under the mouse, for every user on their own screen (0–300 %). |
+| | **Transit line opacity** | How strongly the transit lines cover the map, for every user on their own screen (10–100 %). |
+| | **Icon size when zoomed out** | Whether pins, stations and markers get smaller when you zoom out, in four steps, for every user on their own screen. |
 | | **Blink delay** | How long the mouse has to rest before something blinks for everybody (0–2 s). |
 | | **District colours** | Button: the colours of all districts in one list, each with a button back to the module's colour. |
-| **Trains** | **Train speed, Train stop, Change of trains** | For the travel times by train, see below. |
+| **Travel times** | **Travel times** | *By distance* (length and speed) or *By district* (fixed minutes per district), see below. |
+| | **Times per district** | Button: the minutes for every way to travel and the security level of every district. |
+| | **Train speed, Train stop, Change of trains** | For the travel times by train, see below. |
+| | **Times per line** | Button: speed, stop and change for every single line. |
 | **Remove** | **Remove map** | Button: removes map image and street map from this world – places, districts and transit lines stay. |
 | | **Delete POIs** | Button: deletes all places with their texts and links, on request names and texts of the districts as well – zones and map stay. |
 
 Both buttons ask first and offer to save before removing.
+
+### Travel times by district
+With **Travel times → By district** a route no longer counts kilometres: every district on its way adds a fixed number of minutes, depending on the security level of the district (high, medium or low). Speed, stops and changes of trains do not count then. Resting the mouse on a time in the route box shows how it adds up.
+- **The module brings no values.** Enter them under **Times per district** – from your sourcebook or your own.
+- Every district counts once, also the ones where the route starts and ends. A corner that is only touched does not count.
+- The AV takes the districts on the straight line.
+- A line can have fixed minutes per district of its own (**Times per line** or **Edit** on the line).
+- A dash instead of a time means that a value or a security level is missing; the GM sees which district it is.
+- **Save POIs** saves the values as well.
 
 ### Street map
 The routes follow the street map. It is an image with the **same section and proportions** as your map, in three colours:
@@ -143,7 +158,7 @@ This is how the SVG has to look:
 Plan a route from one station to another. The route box then lists the travel time by train next to the others, and the **train button** switches the map between the way over the streets and the way by train. The box shows every line of the ride, the number of stops and where to change.
 - **Nothing to set up:** the module follows the drawn lines and finds out the order of the stations by itself. You can change trains at every station that belongs to several lines.
 - **Lines without passengers**, for example freight: open the line → **Edit** → untick *Passengers can ride this line*.
-- **Speed, stop and change times** are in the module settings (60 km/h, 1 minute per stop, 4 minutes per change to start with).
+- **Speed, stop and change times** are in the module settings (60 km/h, 1 minute per stop, 4 minutes per change to start with). Every line can have its own: **Times per line** in the settings, or open the line → **Edit**. Empty fields follow the settings.
 - A shared route opens with the view you are looking at.
 
 ## Credits
