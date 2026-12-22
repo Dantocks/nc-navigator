@@ -8,7 +8,7 @@ import {cleanTransit, loadTransit, saveTransit, changeLine, changeTimes, TIMES, 
 import {railRoute, clearRail} from "./rail.js";
 
 const MOD = "nc-navigator";
-const VERSION = "0.8.1";
+const VERSION = "0.8.3";
 // the map in map units: always 4000 wide, the height follows the proportions of the GM's image (see setMapSize)
 const IMG = {w: 4000, h: 3000};
 // numbered places, categories and the names of the districts come from a POI file or the GM (world setting "data")
@@ -30,19 +30,22 @@ const stationsOf = id => allPlaces().filter(p => p.lines?.includes?.(id));
 /** the colours of the lines side by side */
 const lineFill = ls => ls.length < 2 ? lineColor(ls[0]) : `linear-gradient(90deg, ${ls.map((l, i) => `${lineColor(l)} ${Math.round(i / ls.length * 100)}% ${Math.round((i + 1) / ls.length * 100)}%`).join(", ")})`;
 const mapRatio = () => mapReady ? IMG.w / IMG.h : 0;
-/** line i under a map point; tol: tolerance in map px */
-function onLine(i, x, y, tol) {
+/** which colours of a drawing belong to the line itself: dark or grey outlines around a coloured line do not */
+function ownColors(main) {
+  const of = c => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), hi = Math.max(...v); return {vivid: hi - Math.min(...v) > 60, bright: hi > 90}; }, m = of(main);
+  return c => !!c && (c === main || (m.vivid ? of(c).vivid : m.bright ? of(c).bright : true));
+}
+/** line i under a map point: only its coloured part counts, not the outline; px: one pixel of the screen in map px */
+function onLine(i, x, y, px) {
   districtCtx ??= document.createElement("canvas").getContext("2d");
-  transitShapes ??= TRANSIT.map(l => l.shapes.map(s => {
+  transitShapes ??= TRANSIT.map(l => { const own = ownColors(l.color); return l.shapes.map(s => {
     const path = new Path2D(), scale = Math.sqrt(Math.abs((s.m[0] * s.m[3] - s.m[1] * s.m[2]) * IMG.w * IMG.h));
     path.addPath(new Path2D(s.d), new DOMMatrix([s.m[0] * IMG.w, s.m[1] * IMG.h, s.m[2] * IMG.w, s.m[3] * IMG.h, s.m[4] * IMG.w, s.m[5] * IMG.h]));
-    return {path, fill: !!s.fill, width: s.stroke ? s.w * scale : 0};
-  }));
-  return transitShapes[i].some(({path, fill, width}) => {
-    if (fill && districtCtx.isPointInPath(path, x, y)) return true;
-    districtCtx.lineWidth = width + 2 * tol;
-    return districtCtx.isPointInStroke(path, x, y);
-  });
+    return {path, fill: own(s.fill), stroke: own(s.stroke), width: s.stroke ? s.w * scale : 0};
+  }).filter(s => s.fill || s.stroke); });
+  const near = (path, width) => { districtCtx.lineWidth = width; return districtCtx.isPointInStroke(path, x, y); };
+  return transitShapes[i].some(({path, fill, stroke, width}) => (stroke && near(path, Math.max(width, 3 * px)))
+    || (fill && districtCtx.isPointInPath(path, x, y) && !(!stroke && width > px && near(path, width - px))));   // the outline covers the edge of the area
 }
 const HIT = {w: 30, h: 32};          // size of a location box on the image (map px)
 const SPEEDS = [                      // km/h in city traffic
@@ -863,8 +866,8 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     const stop = ev.target.closest?.(".nca-stop");
     if (stop) return linesOf(placeById(stop.dataset.place)).map(l => l.id);
     if (ev.target.closest?.("[data-place],[data-marker],[data-point]")) return [];
-    const p = this.toMap(ev), x = p.x * IMG.w, y = p.y * IMG.h, tol = 3 / this.view.s;
-    return TRANSIT.filter((l, i) => onLine(i, x, y, tol)).map(l => l.id);
+    const p = this.toMap(ev), x = p.x * IMG.w, y = p.y * IMG.h, px = 1 / this.view.s;
+    return TRANSIT.filter((l, i) => onLine(i, x, y, px)).map(l => l.id);
   }
   /** stations appear with their lines (shown or under the mouse), or when they are selected, marked or part of the open list */
   updateStops() {
