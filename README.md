@@ -1,4 +1,4 @@
-# NC Navigator 0.7.5
+# NC Navigator 0.7.6
 
 An interactive city map window for **Foundry VTT V13**, for use with Cyberpunk RED – on **a map image you bring yourself**. Made for the map of the free *Night City Atlas* DLC by R. Talsorian Games.
 
@@ -34,7 +34,7 @@ Only use map images you are allowed to use, and only share them where you may.
 ## Features
 - **Open:** Token Controls (left toolbar) → map icon "NC Navigator", or a key binding of your choice in Configure Controls
 - **Map:** drag to move, mouse wheel to zoom, right-click for the menu
-- **Places** (GM): name, description, GM notes, categories, icon and colour; hide them from players, move or delete them
+- **Places** (GM): name, description, GM notes, categories, icon and colour; hide them from players, move or delete them. Lines like `Nearby: The market` at the end of a description are shown as a list, as on the district cards (transit lines too)
 - **Save / Load POIs** and **Save / Load Map** (GM): everything in files, for backups or to move to another world (see below)
 - **Search and categories:** Bars & Clubs, Restaurants, Shops, Medical, Corporations, Gangs and more
 - **Shared marks (live):** a click on a place marks it for everybody, in the user's colour; another click removes the mark (players need a GM online to remove other users' marks)
@@ -58,7 +58,7 @@ In Foundry: **Add-on Modules → Install Module**, paste this link into **Manife
 https://github.com/Dantocks/nc-navigator/releases/latest/download/module.json
 ```
 
-Or by hand: unzip `nc-navigator_v0.7.5.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
+Or by hand: unzip `nc-navigator_v0.7.6.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
 
 ## Save and load
 Eight buttons for the GM at the bottom of the overview in the side panel:

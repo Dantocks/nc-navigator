@@ -8,7 +8,7 @@ import {cleanTransit, loadTransit, saveTransit, changeLine, lineColor, shapeColo
 import {railRoute, clearRail} from "./rail.js";
 
 const MOD = "nc-navigator";
-const VERSION = "0.7.5";
+const VERSION = "0.7.6";
 // the map in map units: always 4000 wide, the height follows the proportions of the GM's image (see setMapSize)
 const IMG = {w: 4000, h: 3000};
 // numbered places, categories and the names of the districts come from a POI file or the GM (world setting "data")
@@ -1432,7 +1432,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       <div class="nca-card" style="border-left-color:${c}">
         <div class="nca-card-title" data-tline="${id}"><span class="nca-code big" style="background:${c};color:#000"><i class="fas fa-train-subway"></i></span> ${esc(l.name)}</div>
         ${(() => { const by = allLMarks()[id] ?? []; return by.length ? `<div class="nca-pinned"><i class="fas fa-highlighter"></i> Marked by ${by.map(u => `<span style="--uc:${esc(userColor(u))}">${esc(u.name)}</span>`).join("")}</div>` : ""; })()}
-        <p class="nca-desc">${esc(l.desc)}</p>
+        ${descHTML(l.desc)}
         <div class="nca-actions"><button type="button" data-tshow="${id}" title="Show / hide this line permanently"><i class="fas ${on ? "fa-eye-slash" : "fa-eye"}"></i> ${on ? "Hide line" : "Keep line visible"}</button>
           ${gm ? `<button type="button" data-tedit="${id}"><i class="fas fa-pen"></i> Edit</button>
           <button type="button" data-tadd="${id}" title="Click the place of the new station on the map"><i class="fas fa-plus"></i> Add station</button>` : ""}<div class="nca-linkrow">${journalButton(`line:${id}`, l.name)}${sceneButton(`line:${id}`, l.name)}</div></div>
@@ -1445,7 +1445,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     const content = `<form class="nca-edit"><div class="form-group"><label>Name</label><div class="form-fields"><input type="text" name="name" value="${esc(l.name)}">${clearButton("name")}</div></div>
       <div class="form-group"><label>Colour</label><input type="color" name="color" value="${esc(lineColor(l))}"></div>
       <div class="form-group"><label>Passengers can ride this line (routes by train)</label><input type="checkbox" name="ride"${l.ride ? " checked" : ""}></div>
-      <div class="form-group stacked"><label>Description ${clearButton("desc")}</label><textarea name="desc" rows="8">${esc(l.desc)}</textarea></div></form>`;
+      <div class="form-group stacked"><label>Description ${clearButton("desc")}</label><textarea name="desc" rows="8" title="Lines like &quot;Operator: NCART&quot; at the end are shown as a list">${esc(l.desc)}</textarea></div></form>`;
     new Dialog({title: `Edit line: ${l.name}`, content, default: "save", render: clearButtons, buttons: {
       save: {icon: '<i class="fas fa-save"></i>', label: "Save", callback: async html => {
         const e = (html[0] ?? html).querySelector("form").elements, color = e.color.value.toLowerCase();
@@ -1652,7 +1652,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       <div class="nca-card" style="border-left-color:${d.color}">
         <div class="nca-card-title" data-district="${k}" title="${esc(districtName(k))}"><span class="nca-code big" style="background:${d.color};color:#000">${k}</span> ${esc(d.name)}</div>
         ${d.danger ? `<span class="nca-danger-chip">${esc(d.danger)}</span>` : ""}
-        <p class="nca-desc">${esc(d.desc)}</p>
+        ${descHTML(d.desc)}
         ${d.manager || d.security || d.gangs ? `<dl class="nca-facts"><dt>City Manager</dt><dd>${esc(d.manager || "—")}</dd><dt>Security</dt><dd>${esc(d.security || "—")}</dd><dt>Gangs</dt><dd>${esc(d.gangs || "—")}</dd></dl>` : ""}
         ${(() => { const pins = pinsOnDistrict(k); return pins.length ? `<div class="nca-pinned"><i class="fas fa-thumbtack"></i> Marked by ${pins.map(h => `<span style="--uc:${esc(userColor(h.u))}">${esc(h.u.name)}</span>`).join("")}</div>` : ""; })()}
         <div class="nca-actions">${pinsOnDistrict(k).length
@@ -1716,7 +1716,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
         <div class="nca-chips">${catsOf(x).map(c => `<button type="button" class="nca-chip" data-cat="${c}">${catIcon(c)} ${esc(CATEGORIES[c].label)}</button>`).join("")}${linesOf(x).map(l => `<button type="button" class="nca-chip" data-tline="${l.id}"><span class="nca-swatch" style="background:${lineColor(l)}"></span> ${esc(l.name)}</button>`).join("")}</div>
         ${x.hidden ? `<div class="nca-hidden-note"><i class="fas fa-eye-slash"></i> Hidden from players</div>` : ""}
         ${(() => { const pins = pinsOnPlace(x); return pins.length ? `<div class="nca-pinned"><i class="fas fa-thumbtack"></i> Marked by ${pins.map(h => `<span style="--uc:${esc(userColor(h.u))}">${esc(h.u.name)}</span>`).join("")}</div>` : ""; })()}
-        <p class="nca-desc">${esc(x.desc || "—")}</p>
+        ${descHTML(x.desc, "—")}
         ${gm && x.notes ? `<div class="nca-notes"><b>GM notes</b><br>${esc(x.notes).replace(/\n/g, "<br>")}</div>` : ""}
         <div class="nca-actions">
           ${(() => { const any = pinsOnPlace(x).length;
@@ -1832,7 +1832,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
         `<label><input type="checkbox" name="cat" value="${c}"${cats.includes(c) ? " checked" : ""}> ${catIcon(c)} ${esc(v.label)}</label>`).join("")}</div></div>
       ${!TRANSIT.length ? "" : `<div class="form-group stacked"><label>Station of transit lines</label><div class="nca-catpick">${TRANSIT.map(l =>
         `<label><input type="checkbox" name="line" value="${l.id}"${x.lines?.includes(l.id) ? " checked" : ""}> <span class="nca-swatch" style="background:${lineColor(l)}"></span> ${esc(l.name)}</label>`).join("")}</div></div>`}
-      <div class="form-group stacked"><label>Description (players see it) ${clearButton("desc")}</label><textarea name="desc" rows="4">${esc(x.desc)}</textarea></div>
+      <div class="form-group stacked"><label>Description (players see it) ${clearButton("desc")}</label><textarea name="desc" rows="6" title="Lines like &quot;Nearby: The Afterlife&quot; at the end are shown as a list">${esc(x.desc)}</textarea></div>
       <div class="form-group stacked"><label>GM notes (only you) ${clearButton("notes")}</label><textarea name="notes" rows="3">${esc(x.notes)}</textarea></div>
       <div class="form-group"><label>Hidden from players</label><input type="checkbox" name="hidden"${x.hidden ? " checked" : ""}></div>
       ${builtin ? `<p class="notes">Numbered place ${esc(x.code)} – "Reset" restores the text and categories from the POI file.</p>` : ""}
@@ -2074,6 +2074,15 @@ function arrangeSettings(root) {
 Hooks.on("renderSettingsConfig", (_app, html) => {
   try { arrangeSettings(html instanceof HTMLElement ? html : html?.[0]); } catch (err) { console.error("NC Navigator | settings", err); }
 });
+/** a description: line breaks stay; lines "Label: text" at its end (from the second line on) become rows as on the district card */
+function descHTML(text, empty = "") {
+  const lines = String(text ?? "").trim().split(/\r?\n/), facts = [];
+  while (lines.length > 1) {
+    const m = /^\s*(\p{Lu}[^:.!?]{0,23}):\s+(\S.*)$/u.exec(lines.at(-1)); if (!m) break;
+    facts.unshift([m[1].trim(), m[2].trim()]); lines.pop();
+  }
+  return `<p class="nca-desc">${esc(lines.join("\n").trim() || empty)}</p>${facts.length ? `<dl class="nca-facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}`;
+}
 function refreshMarks() {
   const app = NavigatorMap.instance;
   if (!app?.el || !app.view) return;

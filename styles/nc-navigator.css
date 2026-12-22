@@ -37,7 +37,7 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-card-title { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: bold; color: var(--n-text); margin-bottom: 4px; }
 .nca-link { width: auto; padding: 0; margin: 0 0 4px; background: none; border: none; color: var(--n-teal); cursor: pointer; text-align: left; }
 .nca-link:hover { text-decoration: underline; box-shadow: none; }
-.nca-desc { margin: 6px 0; line-height: 1.4; }
+.nca-desc { margin: 6px 0; line-height: 1.4; white-space: pre-line; }
 .nca-notes { margin: 6px 0; padding: 6px; background: color-mix(in srgb, var(--n-gold) 15%, var(--n-card)); border: 1px dashed var(--n-gold); border-radius: 4px; font-size: 12px; }
 .nca-hidden-note { font-size: 11px; color: var(--n-warn); }
 .nca-facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; margin: 6px 0 0; font-size: 12px; }
