@@ -8,7 +8,7 @@ import {cleanTransit, loadTransit, saveTransit, changeLine, lineColor, shapeColo
 import {railRoute, clearRail} from "./rail.js";
 
 const MOD = "nc-navigator";
-const VERSION = "0.7.6";
+const VERSION = "0.7.7";
 // the map in map units: always 4000 wide, the height follows the proportions of the GM's image (see setMapSize)
 const IMG = {w: 4000, h: 3000};
 // numbered places, categories and the names of the districts come from a POI file or the GM (world setting "data")
@@ -388,26 +388,45 @@ function sceneButton(key, what) {
 const kmPerMapWidth = () => Number(game.settings.get(MOD, "mapWidthKm")) || 10;
 
 // ------------------------------------------------------------------ routing on the street map
+/** the pixels of an image. Hosts like The Forge keep the files on another server: the browser only lets us read those
+ *  when they were asked for with crossOrigin – and a copy in its cache may still be one without that permission. */
+async function readableImage(src) {
+  const load = (url, cors) => new Promise((resolve, reject) => {
+    const img = new Image(), timer = setTimeout(() => { reject(new Error("the street map does not load")); img.src = ""; }, 30000);
+    if (cors) img.crossOrigin = "anonymous";
+    img.onload = () => { clearTimeout(timer); resolve(img); };
+    img.onerror = () => { clearTimeout(timer); reject(new Error("the street map could not be loaded")); };
+    img.src = url;
+  });
+  const read = img => {
+    const cv = document.createElement("canvas"), k = Math.min(1, 2000 / Math.max(img.width, img.height));   // large masks are scaled down
+    const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+    cv.width = w; cv.height = h;
+    const ctx = cv.getContext("2d", {willReadFrequently: true});
+    ctx.drawImage(img, 0, 0, w, h);
+    return {data: ctx.getImageData(0, 0, w, h).data, w, h};
+  };
+  try { return read(await load(src, true)); }
+  catch (first) {
+    console.warn(MOD, "street map: second try without the browser cache", first);
+    let url = "";
+    try {
+      const res = await fetch(src, {cache: "reload", signal: AbortSignal.timeout(30000)}); if (!res.ok) throw new Error(`status ${res.status}`);
+      url = URL.createObjectURL(await res.blob());
+      return read(await load(url, false));
+    } catch (e) { console.error(MOD, "street map:", src, e); throw new Error("the street map cannot be read"); }
+    finally { if (url) URL.revokeObjectURL(url); }
+  }
+}
 class Router {
   constructor() { this.ready = null; }
   load() {
-    this.ready ??= new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => {
-        const cv = document.createElement("canvas"), k = Math.min(1, 2000 / Math.max(img.width, img.height));   // large masks are scaled down
-        const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
-        cv.width = w; cv.height = h;
-        const ctx = cv.getContext("2d", {willReadFrequently: true});
-        ctx.drawImage(img, 0, 0, w, h);
-        const data = ctx.getImageData(0, 0, w, h).data;
-        this.W = w; this.H = h;
-        this.grid = new Uint8Array(this.W * this.H);   // 0 water, 1 land, 2 street
-        for (let i = 0; i < this.grid.length; i++) { const v = data[i * 4]; this.grid[i] = v > 190 ? 2 : v > 60 ? 1 : 0; }
-        resolve(this);
-      };
-      img.onerror = () => { this.ready = null; reject(new Error("the street map could not be loaded")); };
-      img.src = maskSrc();
-    });
+    this.ready ??= readableImage(maskSrc()).then(({data, w, h}) => {
+      this.W = w; this.H = h;
+      this.grid = new Uint8Array(w * h);   // 0 water, 1 land, 2 street
+      for (let i = 0; i < this.grid.length; i++) { const v = data[i * 4]; this.grid[i] = v > 190 ? 2 : v > 60 ? 1 : 0; }
+      return this;
+    }).catch(e => { this.ready = null; throw e; });   // the next route tries again
     return this.ready;
   }
   /** nearest passable cell (street preferred) around a grid point */
@@ -1288,10 +1307,11 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     if (from && to) {
       this.drawRoute(true);
       try {
-        if (maskSrc()) await router.load();
+        let streets = !!maskSrc();
+        if (streets) try { await router.load(); } catch (e) { streets = false; notify(`No route over the streets: ${e.message}. The direct way is shown.`, "warn"); }
         await new Promise(r => setTimeout(r, 30));   // let "Finding the way …" show
         // without a street map the route is the straight line (km: null → shown as "direct")
-        const res = maskSrc() ? router.route(from, to) : {points: [[from.x, from.y], [to.x, to.y]], km: null};
+        const res = streets ? router.route(from, to) : {points: [[from.x, from.y], [to.x, to.y]], km: null};
         const rail = this.findRail(from, to);
         if (!res && !rail) notify("No way over the streets found between these points.", "warn");
         this.route = {from, to, uid: game.user.id, ...(res ?? {}), rail, byRail: !!rail && (byRail || !res)};
