@@ -1,4 +1,4 @@
-# NC Navigator 0.8.0
+# NC Navigator 0.8.1
 
 An interactive city map window for **Foundry VTT V13**, for use with Cyberpunk RED – on **a map image you bring yourself**. Made for the map of the free *Night City Atlas* DLC by R. Talsorian Games.
 
@@ -58,7 +58,7 @@ In Foundry: **Add-on Modules → Install Module**, paste this link into **Manife
 https://github.com/Dantocks/nc-navigator/releases/latest/download/module.json
 ```
 
-Or by hand: unzip `nc-navigator_v0.8.0.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
+Or by hand: unzip `nc-navigator_v0.8.1.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
 
 ## Save and load
 Eight buttons for the GM at the bottom of the overview in the side panel:
@@ -121,6 +121,7 @@ Both buttons ask first and offer to save before removing.
 
 ### Travel times by district
 With **Travel times → By district** a route no longer counts kilometres: every district on its way adds a fixed number of minutes, depending on the security level of the district (high, medium or low). Speed, stops and changes of trains do not count then. Resting the mouse on a time in the route box shows how it adds up.
+- **Distance | District** in the route box switches between the two, only on your own screen. The setting is what everybody starts with.
 - **The module brings no values.** Enter them under **Times per district** – from your sourcebook or your own.
 - Every district counts once, also the ones where the route starts and ends. A corner that is only touched does not count.
 - The AV takes the districts on the straight line.

@@ -8,7 +8,7 @@ import {cleanTransit, loadTransit, saveTransit, changeLine, changeTimes, TIMES, 
 import {railRoute, clearRail} from "./rail.js";
 
 const MOD = "nc-navigator";
-const VERSION = "0.8.0";
+const VERSION = "0.8.1";
 // the map in map units: always 4000 wide, the height follows the proportions of the GM's image (see setMapSize)
 const IMG = {w: 4000, h: 3000};
 // numbered places, categories and the names of the districts come from a POI file or the GM (world setting "data")
@@ -1363,7 +1363,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     let train = r.rail ? `<span class="${rail ? "is-on" : ""}" title="${esc(trainTip)}"><i class="fas fa-train-subway"></i> ${fmtTime(Number(r.rail.hours) || 0)}</span>` : "";
     let times = km => `<div class="nca-rb-times">${SPEEDS.map(sp => `<span title="${sp.label} (${sp.kmh} km/h)"><i class="fas ${sp.icon}"></i> ${fmtTime((sp.direct ? air : km) / sp.kmh)}</span>`).join("")}${train}</div>`;
     const air = r.from && r.to ? Math.hypot(r.to.x - r.from.x, (r.to.y - r.from.y) * IMG.h / IMG.w) * kmPerMapWidth() : 0;
-    const byDistrict = !busy && !!r.from && !!r.to && game.settings.get(MOD, "travelMode") === "district";
+    const byDistrict = !busy && !!r.from && !!r.to && travelMode() === "district";
     let hint = "";
     if (byDistrict) ({times, train, hint} = this.districtTimes(r));
     let body = "";
@@ -1388,13 +1388,18 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
         ${r.rail && !busy ? `<button type="button" data-rb="rail" class="${rail ? "active" : ""}" title="${rail ? "Show the way over the streets" : "Show the way by train"}"><i class="fas fa-train-subway"></i></button>` : ""}
         <button type="button" data-rb="swap" title="Swap start and destination"><i class="fas fa-right-left"></i></button>
         ${r.points || rail ? `<button type="button" data-rb="show" title="Show this route to all players"><i class="fas fa-users"></i></button>` : ""}
-        <button type="button" data-rb="clear" title="Clear the route"><i class="fas fa-xmark"></i></button></div>${body}${hint}`;
+        <button type="button" data-rb="clear" title="Clear the route"><i class="fas fa-xmark"></i></button></div>${r.from && r.to && !busy ? `<div class="nca-rb-mode">${[["distance", "Distance", "Distance: travel times by length of the way and speed"], ["district", "District", "District (RAW): fixed minutes for every district on the way, by its security level"]].map(([m, label, tip]) =>
+          `<button type="button" data-rb="mode" data-mode="${m}" class="${(m === "district") === byDistrict ? "active" : ""}" title="${tip}">${label}</button>`).join("")}</div>` : ""}${body}${hint}`;
     box.onclick = ev => {
       const a = ev.target.closest("[data-rb]")?.dataset.rb;
       if (a === "clear") { this.route = null; this.setMode(null); this.drawRoute(); }
       else if (a === "swap" && r.from && r.to) this.setRoute(r.to, r.from, {byRail: !!rail});
       else if (a === "rail") { r.byRail = !rail; this.drawRoute(); }
       else if (a === "show") this.shareRoute();
+      else if (a === "mode") {   // only on this screen; the same as the setting of the world: nothing to remember
+        const m = ev.target.closest("[data-rb]").dataset.mode;
+        game.settings.set(MOD, "travelView", m === game.settings.get(MOD, "travelMode") ? "" : m).then(() => this.drawRoute());
+      }
     };
   }
   /** the times of the route box when they go by district */
@@ -2139,6 +2144,8 @@ function editLineTimes() {
       cancel: {icon: '<i class="fas fa-times"></i>', label: "Cancel"},
     }}, {width: 620, classes: ["dialog", "nca-colors-dialog"]}).render(true);
 }
+/** how this user sees the travel times: chosen in the route box, otherwise the setting of the world */
+const travelMode = () => game.settings.get(MOD, "travelView") || game.settings.get(MOD, "travelMode");
 /** GM: minutes per district for every way to travel, and the security level of every district (module settings) */
 function editTravel() {
   if (!isGM()) return;
@@ -2284,8 +2291,9 @@ Hooks.once("init", () => {
     scope: "world", config: true, type: Number, default: 10, range: {min: 2, max: 60, step: 0.5}, onChange: refreshMap,
   });
   game.settings.register(MOD, "travel", {scope: "world", config: false, type: Object, default: {}, onChange: refreshMap});
+  game.settings.register(MOD, "travelView", {scope: "client", config: false, type: String, default: ""});
   game.settings.register(MOD, "travelMode", {
-    name: "Travel times", hint: "By distance: length of the way and speed. By district: fixed minutes for every district on the way, by its security level; speed, stops and changes then do not count.",
+    name: "Travel times", hint: "By distance: length of the way and speed. By district: fixed minutes for every district on the way, by its security level; speed, stops and changes then do not count. Everybody can switch in the route box, only for their own screen.",
     scope: "world", config: true, type: String, default: "distance", choices: {distance: "By distance", district: "By district"}, onChange: refreshMap,
   });
   const rail = (key, name, hint, def, range) => game.settings.register(MOD, key, {name, hint, scope: "world", config: true, type: Number, default: def, range, onChange: refreshMap});
