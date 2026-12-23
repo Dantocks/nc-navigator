@@ -120,7 +120,18 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-pin { font-size: 30px; color: var(--c); cursor: pointer; filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 3px #000); }
 /* own images as symbols */
 .nca-ico { width: 1.2em; height: 1.2em; margin: 0; border: none; object-fit: contain; vertical-align: middle; user-select: none; }
+.nca-ico.is-tint { display: inline-block; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }   /* own icon in the colour of the place */
+.nca-ico.is-tint img { display: block; width: 100%; height: 100%; opacity: 0; }
 .nca-pin .nca-ico { display: block; }
+/* highlighted for everybody or not: a switch on every card */
+.nca-lightrow { display: flex; flex-direction: column; align-items: flex-start; }
+.nca-light { flex: none; align-self: center; display: flex; margin: 4px 0 6px; border: 1px solid var(--n-border); border-radius: 4px; overflow: hidden; }
+.nca-light button { width: auto; height: 19px; min-height: 19px; margin: 0; padding: 0 7px; font-size: 11px; line-height: 1; color: var(--n-muted) !important; background: var(--n-card) !important; border: none !important; border-radius: 0 !important; box-shadow: none !important; }
+.nca-light button:hover { color: var(--n-text) !important; background: var(--n-hover) !important; }
+.nca-light button.active { color: var(--n-win) !important; background: var(--n-teal) !important; font-weight: bold; }
+.nca-light button.active[data-on=""] { color: var(--n-text) !important; background: var(--n-border) !important; }   /* off: grey, only "Highlighted" shines */
+.nca-pic { display: block; width: 100%; height: auto; min-height: 0; margin: 6px 0; padding: 0; line-height: 0; background: none; border: 1px solid var(--n-line, #2f6f73); border-radius: 4px; overflow: hidden; cursor: zoom-in; }
+.nca-pic img { display: block; width: 100%; max-height: 220px; object-fit: cover; border: none; }
 .nca-code .nca-ico { width: 20px; height: 20px; }
 .nca-pin.is-sel { filter: drop-shadow(0 0 6px #00f0ff) drop-shadow(0 0 2px #000); }
 .nca-pin.is-dim { opacity: .35; }
@@ -380,6 +391,8 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 /* district zones only with a map image */
 .no-zones > :is(.nca-dlabel, .nca-mark) { display: none; }
 .nca-edit .nca-clear { flex: 0 0 auto; width: 26px; height: 24px; min-height: 0; margin: 0 0 0 4px; padding: 0; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+:is(.nca-edit, .nca-colors) .nca-hex { flex: 0 0 82px; width: 82px; margin-left: 6px; font-family: monospace; }
+:is(.nca-edit, .nca-colors) .nca-hex.is-bad { outline: 2px solid var(--n-warn, #ff6b4a); }
 .nca-edit .nca-clear i { margin: 0; font-size: 12px; }
 .nca-edit .stacked > label { display: flex; align-items: center; justify-content: space-between; }
 .nca-iconprev { flex: 0 0 24px; text-align: center; color: var(--n-gold); }
@@ -401,9 +414,12 @@ section[data-category="nc-navigator"]:has(> .nca-set-group) { gap: 8px; }
 .nca-colors { display: flex; flex-direction: column; gap: 3px; max-height: 60vh; overflow-y: auto; padding-right: 4px; }
 .nca-colors .notes { margin: 0 0 6px; }
 .nca-timerow { display: grid; grid-template-columns: 14px minmax(0, 1fr) 70px 70px 84px 90px; align-items: center; gap: 8px; }
-.nca-travelrow { display: grid; grid-template-columns: 22px minmax(0, 1fr) 74px 74px 74px; align-items: center; gap: 8px; }
+.nca-travelrow { display: grid; grid-template-columns: 22px minmax(0, 1fr) repeat(4, 66px); align-items: center; gap: 8px; }
 .nca-travelrow > i { text-align: center; }
-.nca-travelhead { margin-top: 10px !important; }
+.nca-hardened { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
+.nca-hardened input { flex: none; margin: 0; }
+.nca-edit .form-fields .nca-hardened { margin-left: 10px; white-space: nowrap; }
+.nca-edit .nca-customlevel[hidden] { display: none; }
 .nca-colrow select { flex: 0 0 110px; height: 26px; }
 :is(.nca-timerow, .nca-travelrow) input { height: 26px; margin: 0; text-align: center; }
 :is(.nca-timerow, .nca-travelrow) b { text-align: center; font-size: 12px; }

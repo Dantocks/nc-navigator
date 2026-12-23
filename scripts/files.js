@@ -38,11 +38,14 @@ export function cleanData(d) {
     noCategories: d?.noCategories === true,   // the GM deleted all categories: do not bring the default ones back
   };
 }
-/** the world setting "travel": minutes per district for every way to travel, by the security level of the district (high, medium, low) – all entered by the GM */
-export const LEVELS = ["high", "medium", "low"], WAYS = ["foot", "bike", "car", "av", "train"];
+/** the world setting "travel": minutes per district for every way to travel, by the security level of the district (shown as Heavy, Medium, Light or a text of the GM) – all entered by the GM */
+export const LEVELS = ["high", "medium", "low", "custom"], WAYS = ["foot", "bike", "car", "av", "train"];
+export const LEVEL_NAMES = {high: "Heavy", medium: "Medium", low: "Light", custom: "Custom"};
 export function cleanTravel(v) {
   const min = x => typeof x === "number" && x > 0 && x <= 1440 ? x : null;
-  return {times: Object.fromEntries(WAYS.map(w => [w, LEVELS.map((_, i) => min(v?.times?.[w]?.[i]))])), levels: entries(v?.levels, x => LEVELS.includes(x) ? x : null)};
+  return {times: Object.fromEntries(WAYS.map(w => [w, LEVELS.map((_, i) => min(v?.times?.[w]?.[i]))])), levels: entries(v?.levels, x => LEVELS.includes(x) ? x : null),
+    custom: entries(v?.custom, x => typeof x === "string" && x.trim() ? x.trim().slice(0, 60) : null),   // the text of a "custom" level
+    hardened: entries(v?.hardened, x => x === true ? true : null)};   // only shown, it does not change a time
 }
 const hasTravel = t => Object.keys(t.levels).length > 0 || WAYS.some(w => t.times[w].some(Boolean));
 export const categoriesOf = data => Object.keys(data.categories).length || data.noCategories ? data.categories : DEFAULT_CATEGORIES;
@@ -59,11 +62,11 @@ const textCount = districts => Object.values(districts).filter(d => TEXTS.some(t
 const mergeDistricts = (old, add) => ({...old, ...Object.fromEntries(Object.entries(add).map(([k, d]) => [k, !old[k] ? d : {...d, ...Object.fromEntries(TEXTS.map(t => [t, d[t] || old[k][t]]))}]))});
 const okId = v => typeof v === "string" && v.length > 0 && v.length <= 100;
 const cleanOwn = v => list(v, x => !okId(x.id) || pos(x.x) === null || pos(x.y) === null ? null
-  : {id: x.id, name: str(x.name), desc: str(x.desc), notes: str(x.notes), hidden: !!x.hidden, icon: ICON.test(x.icon) ? x.icon : "location-dot", ...(imagePath(x.img) ? {img: imagePath(x.img)} : {}),
+  : {id: x.id, name: str(x.name), desc: str(x.desc), notes: str(x.notes), hidden: !!x.hidden, icon: ICON.test(x.icon) ? x.icon : "location-dot", ...(imagePath(x.img) ? {img: imagePath(x.img)} : {}), ...(x.tint === true ? {tint: true} : {}), ...(imagePath(x.pic) ? {pic: imagePath(x.pic)} : {}),
     color: COLOR.test(x.color) ? x.color : "#ffd400", cats: keys(x.cats), district: KEY.test(str(x.district)) ? x.district : "", ...lineKeys(x), x: pos(x.x), y: pos(x.y)});
 const cleanEdits = v => entries(v, x => !isObj(x) ? null : {
   ...(typeof x.name === "string" ? {name: x.name} : {}), ...(typeof x.desc === "string" ? {desc: x.desc} : {}), ...(typeof x.notes === "string" ? {notes: x.notes} : {}),
-  ...(typeof x.hidden === "boolean" ? {hidden: x.hidden} : {}), ...(Array.isArray(x.cats) ? {cats: keys(x.cats)} : {}), ...(Array.isArray(x.lines) ? {lines: keys(x.lines)} : {})});
+  ...(typeof x.hidden === "boolean" ? {hidden: x.hidden} : {}), ...(typeof x.pic === "string" ? {pic: imagePath(x.pic)} : {}), ...(Array.isArray(x.cats) ? {cats: keys(x.cats)} : {}), ...(Array.isArray(x.lines) ? {lines: keys(x.lines)} : {})});
 /** the links of one kind ("district" / "place" / "line") */
 const linksOf = (v, kind) => Object.fromEntries(Object.entries(v ?? {}).filter(([k]) => k.startsWith(`${kind}:`)));
 /** journal / scene links: only those that exist in this world */
@@ -122,7 +125,9 @@ export async function loadPois(file = null) {
   const travel = cleanTravel(d.travel), withTravel = hasTravel(travel);
   const takeTravel = async () => {   // what the file does not contain stays
     const t = cleanTravel(get("travel"));
-    await set("travel", {times: Object.fromEntries(WAYS.map(w => [w, travel.times[w].map((x, i) => x ?? t.times[w][i])])), levels: {...t.levels, ...travel.levels}});
+    await set("travel", {times: Object.fromEntries(WAYS.map(w => [w, travel.times[w].map((x, i) => x ?? t.times[w][i])])), levels: {...t.levels, ...travel.levels}, custom: {...t.custom, ...travel.custom},
+      // a district whose level comes from the file takes "hardened" from there too (older files do not know it)
+      hardened: d.travel?.hardened ? {...Object.fromEntries(Object.entries(t.hardened).filter(([k]) => !travel.levels[k])), ...travel.hardened} : t.hardened});
   };
   if (!count && !nd && !nl && withTravel) { await takeTravel(); return say("travel times per district loaded."); }
   if (!count && !nd && !nl) return say("the file contains no usable places, districts or transit lines.", "error");
@@ -175,6 +180,18 @@ export async function changeDistrict(k, patch) {
   if (!game.user.isGM) return;
   const d = cleanData(get("data")), now = districtsOf(d).districts[k]; if (!now) return;
   await set("data", {...d, districts: {...d.districts, [k]: {...now, ...patch}}});
+}
+/** GM: the security level of a district ("" = none), the text of a custom one, and whether it is hardened */
+export async function changeLevel(k, {level, custom = "", hardened = false}) {
+  if (!game.user.isGM) return;
+  const old = cleanTravel(get("travel")), t = foundry.utils.deepClone(old);
+  for (const x of [t.levels, t.custom, t.hardened]) delete x[k];
+  if (LEVELS.includes(level) && (level !== "custom" || custom.trim())) {
+    t.levels[k] = level;
+    if (level === "custom") t.custom[k] = custom;
+    if (hardened) t.hardened[k] = true;
+  }
+  if (["levels", "custom", "hardened"].some(x => old[x][k] !== t[x][k])) await set("travel", cleanTravel(t));
 }
 /** GM: the colours of several districts at once ({A: "#ff0000", …}) */
 export async function changeDistrictColors(colors) {
