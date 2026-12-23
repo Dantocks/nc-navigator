@@ -1,4 +1,4 @@
-# NC Navigator 0.8.6
+# NC Navigator 0.8.7
 
 An interactive city map window for **Foundry VTT V13**, for use with Cyberpunk RED – on **a map image you bring yourself**. Made for the map of the free *Night City Atlas* DLC by R. Talsorian Games.
 
@@ -40,7 +40,7 @@ Only use map images you are allowed to use, and only share them where you may.
 - **Shared marks (live):** a click on a place marks it for everybody, in the user's colour; another click removes the mark (players need a GM online to remove other users' marks)
 - **Markers for everybody:** "I am here", "We are here" and any number of pins, with own name and symbol
 - **Journal and Battlemap:** link a journal (or a page) and a scene to every place – GM right-click links, left-click opens
-- **Routes:** distance and travel times on foot, by motorcycle, car, AV and – between two stations – by train; show a route to all players. **Route to** without a start: the next click on the map is the start (or your *I am here* marker)
+- **Routes:** distance and travel times on foot, by motorcycle, car, AV and by train, with the walks to and from the stations; show a route to all players. **Route to** without a start: the next click on the map is the start (or your *I am here* marker)
 - **Transit lines (NCART):** load your own lines from an SVG file, show and hide them, with stations as places (see below)
 - **Ping:** middle mouse pings the point for everybody who has the map open; Shift + middle mouse also centres their map on it
 - **Hover highlight:** resting the mouse on a marked place or a marker makes it blink for everybody
@@ -58,7 +58,7 @@ In Foundry: **Add-on Modules → Install Module**, paste this link into **Manife
 https://github.com/Dantocks/nc-navigator/releases/latest/download/module.json
 ```
 
-Or by hand: unzip `nc-navigator_v0.8.6.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
+Or by hand: unzip `nc-navigator_v0.8.7.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
 
 ## Save and load
 Eight buttons for the GM at the bottom of the overview in the side panel:
@@ -123,7 +123,9 @@ Both buttons ask first and offer to save before removing.
 
 ### Travel times by district
 With **Travel times → By district** a route no longer counts kilometres: every district on its way adds a fixed number of minutes, depending on the security level of the district (high, medium or low). Speed, stops and changes of trains do not count then. Resting the mouse on a time in the route box shows how it adds up.
-- **Distance | District** in the route box switches between the two, only on your own screen. The setting is what everybody starts with.
+- **Distance | District "RAW"** in the route box switches between the two, only on your own screen. The setting is what everybody starts with.
+- **This way of counting is very rough:** every district counts in full, even if the route only runs through a small part of it. Short ways therefore take far too long; *Distance* is the realistic one.
+- By train every district counts once as well: with the time of the train where it runs, on foot only where you just walk.
 - **The module brings no values.** Enter them under **Times per district** – from your sourcebook or your own.
 - Every district counts once, also the ones where the route starts and ends. A corner that is only touched does not count.
 - On foot, motorcycle, car and AV all count the districts of the shown route; the train counts those along its lines.
@@ -158,7 +160,8 @@ This is how the SVG has to look:
 - **The position** comes from the map picture in the drawing, if there is one: put your map image into a layer of its own and draw on top of it. The picture itself is not loaded. Without a picture the page has to show the same section as your map.
 
 ### Routes by train
-Plan a route from one station to another. The route box then lists the travel time by train next to the others, and the **train button** switches the map between the way over the streets and the way by train. The box shows every line of the ride, the number of stops and where to change.
+Plan a route between any two points. If the train is faster than walking, the route box lists its travel time next to the others, and the **train button** switches the map between the way over the streets and the way by train. The box shows every line of the ride, the number of stops and where to change.
+- **To and from the stations** you walk over the streets (dotted on the map). The module tries the nearest stations and takes the connection with the shortest time altogether, walks included. If start or destination is a station itself, there is no walk.
 - **Nothing to set up:** the module follows the drawn lines and finds out the order of the stations by itself. You can change trains at every station that belongs to several lines.
 - **Lines without passengers**, for example freight: open the line → **Edit** → untick *Passengers can ride this line*.
 - **Speed, stop and change times** are in the module settings (60 km/h, 1 minute per stop, 4 minutes per change to start with). Every line can have its own: **Times per line** in the settings, or open the line → **Edit**. Empty fields follow the settings.

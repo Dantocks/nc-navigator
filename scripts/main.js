@@ -8,7 +8,7 @@ import {cleanTransit, loadTransit, saveTransit, changeLine, changeTimes, TIMES, 
 import {railRoute, clearRail} from "./rail.js";
 
 const MOD = "nc-navigator";
-const VERSION = "0.8.6";
+const VERSION = "0.8.7";
 // the map in map units: always 4000 wide, the height follows the proportions of the GM's image (see setMapSize)
 const IMG = {w: 4000, h: 3000};
 // numbered places, categories and the names of the districts come from a POI file or the GM (world setting "data")
@@ -1356,13 +1356,35 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   }
 
   // ---------- route ----------
-  /** the connection by train between two stations (null: none), with the speed and times from the settings */
-  findRail(from, to) {
-    if (!mapReady || !from?.placeId || !to?.placeId) return null;
+  /** the way on foot between a point of the route and a station; remembered, because settings can change the ride but not this way */
+  walkTo(point, st) {
+    const key = [point.x, point.y, st.x, st.y, !!router.grid].join();
+    if (!this.walks?.has(key)) {
+      const a = [point.x, point.y], b = [st.x, st.y];
+      const way = router.grid && maskSrc() ? router.route(point, st) : {points: [], km: Math.hypot(b[0] - a[0], (b[1] - a[1]) * IMG.h / IMG.w) * kmPerMapWidth()};
+      (this.walks ??= new Map()).set(key, way && {points: [a, ...way.points, b], km: way.km});
+    }
+    return this.walks.get(key);
+  }
+  /** the connection by train (null: none), with the speed and times from the settings. Without a station at the start or the destination
+   *  the way there is walked: the nearest stations are tried, the shortest time altogether wins. footKm: the whole way on foot – only a faster ride is offered */
+  findRail(from, to, footKm = null) {
+    if (!mapReady || !from || !to) return null;
     const num = (k, d) => { const v = Number(game.settings.get(MOD, k)); return Number.isFinite(v) && v >= 0 ? v : d; };
     try {
-      return railRoute(from.placeId, to.placeId, {lines: TRANSIT.filter(l => l.ride).map(l => ({...l, color: lineColor(l)})), stationsOf, ratio: IMG.w / IMG.h,
+      const lines = TRANSIT.filter(l => l.ride), stations = [...new Map(lines.flatMap(l => stationsOf(l.id)).map(p => [p.id, p])).values()];
+      if (stations.length < 2) return null;
+      const foot = SPEEDS.find(s => s.key === "foot").kmh, dist = (p, s) => Math.hypot(p.x - s.x, (p.y - s.y) * IMG.h / IMG.w);
+      const near = p => stations.some(s => s.id === p.placeId) ? [{id: p.placeId, h: 0, walk: null}]
+        : [...stations].sort((s, t) => dist(p, s) - dist(p, t)).slice(0, 4).map(s => ({id: s.id, walk: this.walkTo(p, s)})).filter(s => s.walk).map(s => ({...s, h: s.walk.km / foot}));
+      const starts = near(from), ends = near(to);
+      const rail = railRoute(starts, ends, {lines: lines.map(l => ({...l, color: lineColor(l)})), stationsOf, ratio: IMG.w / IMG.h,
         km: kmPerMapWidth(), kmh: Math.max(1, num("railKmh", 60)), stop: num("railStop", 1), change: num("railChange", 4)});
+      if (!rail) return null;
+      const walk = (list, id) => { const w = list.find(s => s.id === id)?.walk; return w ? {points: w.points, km: w.km, station: placeById(id)?.name ?? ""} : null; };
+      rail.walks = [walk(starts, rail.from), walk(ends, rail.to)];
+      if (rail.walks[1]) rail.walks[1].points = [...rail.walks[1].points].reverse();
+      return rail.walks.some(Boolean) && footKm && rail.hours >= footKm / foot ? null : rail;
     } catch (e) { console.error(MOD, e); return null; }
   }
   /** the train connection that is shown instead of the way over the streets */
@@ -1370,7 +1392,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   /** lines, stations or settings have changed: my own route follows */
   updateRail() {
     const r = this.route; if (!r?.from || !r.to || (r.uid ?? game.user.id) !== game.user.id || r.busy) return;
-    r.rail = this.findRail(r.from, r.to); r.byRail = !!r.byRail && !!r.rail;
+    r.rail = this.findRail(r.from, r.to, r.km); r.byRail = !!r.byRail && !!r.rail;
   }
   /** what is sent to the others: the route with the view that is open here */
   routeData() {
@@ -1388,7 +1410,8 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
         await new Promise(r => setTimeout(r, 30));   // let "Finding the way …" show
         // without a street map the route is the straight line (km: null → shown as "direct")
         const res = streets ? router.route(from, to) : {points: [[from.x, from.y], [to.x, to.y]], km: null};
-        const rail = this.findRail(from, to);
+        this.walks = null;
+        const rail = this.findRail(from, to, res?.km);
         if (!res && !rail) notify("No way over the streets found between these points.", "warn");
         this.route = {from, to, uid: game.user.id, ...(res ?? {}), rail, byRail: !!rail && (byRail || !res)};
       } catch (e) { console.error(MOD, e); notify(`Routing failed: ${e.message}`, "error"); }
@@ -1406,14 +1429,16 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     this.el.stage.style.setProperty("--rc", userColor(game.users.get(r?.uid) ?? game.user));
     const P = ([x, y]) => `${(x * IMG.w).toFixed(1)},${(y * IMG.h).toFixed(1)}`;
     const line = (pts, w, cls) => `<polyline class="${cls}" data-w="${w}" stroke-width="${w / (this.view?.s ?? 1)}" points="${pts.map(P).join(" ")}"/>`;
-    if (rail) svg.innerHTML = line(rail.points, 13, "nca-route-glow") + line(rail.points, 4, "nca-route-line") + rail.changes.map(([x, y]) => `<circle class="nca-route-change" cx="${(x * IMG.w).toFixed(1)}" cy="${(y * IMG.h).toFixed(1)}"/>`).join("");
+    const walks = (rail?.walks ?? []).map((w, i) => w && {...w, end: i === 1}).filter(Boolean);
+    if (rail) svg.innerHTML = walks.map(w => line(w.points, 9, "nca-route-glow") + line(w.points, 6, "nca-route-walk")).join("") + line(rail.points, 13, "nca-route-glow") + line(rail.points, 4, "nca-route-line") + rail.changes.map(([x, y]) => `<circle class="nca-route-change" cx="${(x * IMG.w).toFixed(1)}" cy="${(y * IMG.h).toFixed(1)}"/>`).join("");
     else if (r?.points) svg.innerHTML = line(r.points, 9, "nca-route-glow") + line(r.points, 4, "nca-route-line");
     else if (r?.from && r?.to) svg.innerHTML = line([[r.from.x, r.from.y], [r.to.x, r.to.y]], 3, "nca-route-air");
     this.drawMarkers();
     if (!r || (!r.from && !r.to)) { box.hidden = true; return; }
     box.hidden = false;
     const conf = k => Number(game.settings.get(MOD, k));
-    const trainTip = !r.rail ? "" : `Train: ${[...new Map((r.rail.legs ?? []).map(g => [g.line, g])).values()].map(g => { const l = lineById(g.line);
+    const footKm = (r.rail?.walks ?? []).reduce((n, w) => n + (w?.km ?? 0), 0), footTime = km => fmtTime(km / SPEEDS.find(s => s.key === "foot").kmh);
+    const trainTip = !r.rail ? "" : `Train${footKm ? ` with ${footTime(footKm)} on foot to and from the stations` : ""}: ${[...new Map((r.rail.legs ?? []).map(g => [g.line, g])).values()].map(g => { const l = lineById(g.line);
       return `${g.name} ${l?.kmh ?? conf("railKmh")} km/h, ${l?.stop ?? conf("railStop")} min per stop, ${l?.change ?? conf("railChange")} min to change`; }).join(" · ")}`;
     let train = r.rail ? `<span class="${rail ? "is-on" : ""}" title="${esc(trainTip)}"><i class="fas fa-train-subway"></i> ${fmtTime(Number(r.rail.hours) || 0)}</span>` : "";
     let times = km => `<div class="nca-rb-times">${SPEEDS.map(sp => `<span title="${sp.label} (${sp.kmh} km/h)"><i class="fas ${sp.icon}"></i> ${fmtTime((sp.direct ? air : km) / sp.kmh)}</span>`).join("")}${train}</div>`;
@@ -1421,13 +1446,14 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     const byDistrict = !busy && !!r.from && !!r.to && travelMode() === "district";
     let hint = "";
     if (byDistrict) ({times, train, hint} = this.districtTimes(r));
+    const walkRow = w => `<div><i class="fas fa-person-walking"></i> On foot → ${w.end ? esc(r.to.label) : `<b>${esc(w.station)}</b>`} <small>${fmtKm(w.km)}${byDistrict ? "" : ` · ${footTime(w.km)}`}</small></div>`;
     let body = "";
     if (busy) body = `<div class="nca-rb-busy"><i class="fas fa-spinner fa-spin"></i> Finding the way …</div>`;
     else if (rail) {
       const stops = rail.legs.reduce((n, l) => n + l.stops, 0), n = rail.changes.length;
-      body = `<div class="nca-rb-dist"><b>${fmtKm(rail.km)}</b> by train · ${stops} stop${stops === 1 ? "" : "s"} · ${n ? `${n} change${n === 1 ? "" : "s"}` : "direct"}</div>
+      body = `<div class="nca-rb-dist"><b>${fmtKm(rail.km)}</b> by train${footKm ? ` + ${fmtKm(footKm)} on foot` : ""} · ${stops} stop${stops === 1 ? "" : "s"} · ${n ? `${n} change${n === 1 ? "" : "s"}` : "direct"}</div>
         ${r.km ? times(r.km) : `<div class="nca-rb-times">${train}</div>`}
-        <div class="nca-rb-legs">${rail.legs.map(l => `<div><span class="nca-swatch" style="background:${esc(l.color)}"></span> <b>${esc(l.name)}</b> → ${esc(l.to)} <small>${l.stops} stop${l.stops === 1 ? "" : "s"}</small></div>`).join("")}</div>`;
+        <div class="nca-rb-legs">${walks.filter(w => !w.end).map(walkRow).join("")}${rail.legs.map(l => `<div><span class="nca-swatch" style="background:${esc(l.color)}"></span> <b>${esc(l.name)}</b> → ${esc(l.to)} <small>${l.stops} stop${l.stops === 1 ? "" : "s"}</small></div>`).join("")}${walks.filter(w => w.end).map(walkRow).join("")}</div>`;
     } else if (r.km) {
       const dists = this.routeDistricts(r.points);
       const danger = dists.filter(d => DISTRICTS[d]?.danger);
@@ -1443,8 +1469,8 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
         ${r.rail && !busy ? `<button type="button" data-rb="rail" class="${rail ? "active" : ""}" title="${rail ? "Show the way over the streets" : "Show the way by train"}"><i class="fas fa-train-subway"></i></button>` : ""}
         <button type="button" data-rb="swap" title="Swap start and destination"><i class="fas fa-right-left"></i></button>
         ${r.points || rail ? `<button type="button" data-rb="show" title="Show this route to all players"><i class="fas fa-users"></i></button>` : ""}
-        <button type="button" data-rb="clear" title="Clear the route"><i class="fas fa-xmark"></i></button></div>${r.from && r.to && !busy ? `<div class="nca-rb-mode">${[["distance", "Distance", "Distance: travel times by length of the way and speed"], ["district", "District", "District (RAW): fixed minutes for every district on the way, by its security level"]].map(([m, label, tip]) =>
-          `<button type="button" data-rb="mode" data-mode="${m}" class="${(m === "district") === byDistrict ? "active" : ""}" title="${tip}">${label}</button>`).join("")}</div>` : ""}${body}${hint}`;
+        <button type="button" data-rb="clear" title="Clear the route"><i class="fas fa-xmark"></i></button></div>${r.from && r.to && !busy ? `<div class="nca-rb-mode">${[["distance", "Distance", "Realistic: length of the way and speed."], ["district", 'District "RAW"', "RAW: fixed minutes for every district on the way.\nVery rough – short ways take far too long.\nFor realistic times use Distance."]].map(([m, label, tip]) =>
+          `<button type="button" data-rb="mode" data-mode="${m}" class="${(m === "district") === byDistrict ? "active" : ""}" title="${esc(tip)}">${esc(label)}</button>`).join("")}</div>` : ""}${body}${hint}`;
     box.onclick = ev => {
       const a = ev.target.closest("[data-rb]")?.dataset.rb;
       if (a === "clear") { this.route = null; this.setMode(null); this.drawRoute(); }
@@ -1465,7 +1491,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       return `<span class="${on ? "is-on" : ""}" title="${esc(t.tip)}"><i class="fas ${icon}"></i> ${t.hours === null ? "–" : fmtTime(t.hours)}</span>`;
     };
     const legs = r.rail?.legs ?? [];
-    const train = r.rail ? cell("train", "fa-train-subway", legs.map((l, i) => ({points: r.rail.points.slice(l.at ?? 0, legs[i + 1]?.at === undefined ? undefined : legs[i + 1].at + 1), flat: lineById(l.line)?.flat ?? null})), "Train", !!this.railView) : "";
+    const train = r.rail ? cell("train", "fa-train-subway", legs.map((l, i) => ({points: r.rail.points.slice(l.at ?? 0, legs[i + 1]?.at === undefined ? undefined : legs[i + 1].at + 1), flat: lineById(l.line)?.flat ?? null})).concat((r.rail.walks ?? []).filter(Boolean).map(w => ({points: w.points, flat: null, way: "foot"}))), "Train", !!this.railView) : "";
     const row = `<div class="nca-rb-times">${r.points ? SPEEDS.map(sp => cell(sp.key, sp.icon, [{points: r.points, flat: null}], sp.direct ? "AV" : sp.label)).join("") : ""}${train}</div>`;
     const empty = !cleanTravel(game.settings.get(MOD, "travel")).times.car.some(Boolean);
     const hint = !isGM() ? "" : empty ? `<div class="nca-rb-warn"><i class="fas fa-circle-info"></i> Travel times by district: enter the minutes in the module settings.</div>`
@@ -1485,16 +1511,20 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     return out;
   }
   /** travel times by district: every district on the way counts once, with the minutes of its security level.
-   *  parts: [{points, flat, name}] – several for a ride with changes; a district belongs to the part with the longest way in it.
+   *  parts: [{points, flat, way?}] – several for a ride with changes; a district belongs to the part with the longest way in it.
+   *  Walks to and from the stations (way: "foot") come last: they only count in districts the train does not run through.
    *  → {hours (null: something is missing), tip, missing: districts without a level} */
   districtTime(way, parts, label) {
     const {times, levels} = cleanTravel(game.settings.get(MOD, "travel")), best = new Map();
-    for (const part of parts) for (const [d, len] of this.districtLengths(part.points)) if (!best.has(d) || best.get(d).len < len) best.set(d, {len, part});
+    for (const part of parts) for (const [d, len] of this.districtLengths(part.points)) {
+      const b = best.get(d);
+      if (!b || (b.len < len && b.part.way === part.way)) best.set(d, {len, part});
+    }
     let sum = 0, ok = best.size > 0; const missing = [], list = [];
     for (const [d, {part}] of best) {
-      const min = part.flat ?? times[way][LEVELS.indexOf(levels[d])] ?? null;
+      const min = part.flat ?? times[part.way ?? way][LEVELS.indexOf(levels[d])] ?? null;
       if (min === null) { ok = false; if (!levels[d]) missing.push(d); } else sum += min;
-      list.push(`${districtName(d)} ${min === null ? "?" : `${min} min`}`);
+      list.push(`${districtName(d)} ${min === null ? "?" : `${min} min`}${part.way ? " (on foot)" : ""}`);
     }
     return {hours: ok ? sum / 60 : null, missing, tip: `${label}: ${list.join(" + ") || "no district on the way"}`};
   }
@@ -2087,7 +2117,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     if (!this.usable) { this.pendingRoute = data; return; }
     this.route = data.route;
     this.drawRoute();
-    const pts = this.railView?.points ?? data.route.points, xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    const rv = this.railView, pts = rv ? [...rv.points, ...(rv.walks ?? []).flatMap(w => w?.points ?? [])] : data.route.points, xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), r = this.el.vp.getBoundingClientRect();
     const s = Math.min(2.5, Math.max(this.fitScale(), Math.min(r.width / ((x1 - x0) * IMG.w * 1.3 || 1), r.height / ((y1 - y0) * IMG.h * 1.3 || 1))));
     this.centerOn((x0 + x1) / 2, (y0 + y1) / 2, s);

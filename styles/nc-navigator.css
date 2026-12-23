@@ -59,6 +59,7 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-route polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .nca-route-glow { stroke: var(--rc, #00f0ff); stroke-opacity: .35; }
 .nca-route-line { stroke: var(--rc, #00f0ff); }
+.nca-route-walk { stroke: var(--rc, #00f0ff); stroke-dasharray: calc(1px * var(--inv)) calc(10px * var(--inv)); }   /* on foot to and from the stations: dotted */
 .nca-route-change { r: calc(8px * var(--inv)); fill: #000; stroke: #fff; stroke-width: calc(3px * var(--inv)); }
 .nca-route-air { stroke: var(--rc, #00f0ff); stroke-dasharray: 8 8; opacity: .7; }
 .nca-layer { position: absolute; inset: 0; pointer-events: none; }
@@ -143,6 +144,7 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-rb-times .is-on { font-weight: bold; text-decoration: underline; text-underline-offset: 3px; }
 .nca-rb-legs { margin-top: 4px; font-size: 12px; }
 .nca-rb-legs .nca-swatch { display: inline-block; vertical-align: -1px; }
+.nca-rb-legs .fa-person-walking { width: 12px; text-align: center; color: var(--n-teal); }
 .nca-rb-legs small { color: var(--n-muted); }
 .nca-rb-districts { margin-top: 4px; font-size: 11px; color: var(--n-muted); }
 .nca-rb-districts .is-danger { color: var(--n-warn); font-weight: bold; }

@@ -109,11 +109,14 @@ function edgesOf(line, stations, ratio) {
   return edges;
 }
 
-/** the fastest connection between two stations: {legs: [{line, name, color, to, stops, at}], points, changes: [[x, y]], km, hours} – null when there is none.
+/** from, to: a station (id) or several with the hours it takes to walk there, [{id, h}] – the best pair is taken, hours then contains both walks.
+ *  the fastest connection between two stations: {legs: [{line, name, color, to, stops, at}], points, changes: [[x, y]], km, hours, from, to (ids of the stations)} – null when there is none.
  *  lines: [{id, name, color, shapes, kmh?, stop?, change?}], stationsOf(id): places on a line, km: width of the map; kmh, stop and change (minutes)
  *  count for lines without own values. The change time is the one of the line you change to. */
 export function railRoute(from, to, {lines, stationsOf, ratio, km, kmh, stop, change}) {
-  if (!from || !to || from === to) return null;
+  const list = x => Array.isArray(x) ? x : x ? [{id: x, h: 0}] : [], END = "end";
+  let starts = list(from), ends = list(to);
+  if (!starts.length || !ends.length || (starts.length === 1 && ends.length === 1 && starts[0].id === ends[0].id)) return null;
   const nodes = new Map(), names = new Map(), node = (id, line, out = false) => `${line}/${id}${out ? "/out" : ""}`;   // out: on the train that leaves the station
   const own = new Map(lines.map(l => [l.id, {kmh: l.kmh ?? kmh, stop: l.stop ?? stop, change: l.change ?? change}]));
   const link = (a, b, e) => { if (!nodes.has(a)) nodes.set(a, []); nodes.get(a).push({to: b, ...e}); };
@@ -128,18 +131,21 @@ export function railRoute(from, to, {lines, stationsOf, ratio, km, kmh, stop, ch
       link(node(e.b, l.id, true), node(e.a, l.id), {h, km: e.len * km, line: l, id: e.a, points: [...e.points].reverse()});
     }
   }
-  if (!at.has(from) || !at.has(to)) return null;
+  starts = starts.filter(s => at.has(s.id)); ends = ends.filter(s => at.has(s.id));
+  if (!starts.length || !ends.length) return null;
   for (const [id, ls] of at) for (const a of ls) for (const b of ls) link(node(id, a.id), node(id, b.id, true), {h: (a === b ? own.get(a.id).stop : own.get(b.id).change) / 60, wait: true});
-  const cost = new Map(), back = new Map(), done = new Set(), q = new Queue(), goals = new Set(at.get(to).map(l => node(to, l.id)));
-  for (const l of at.get(from)) { cost.set(node(from, l.id, true), 0); q.push(0, node(from, l.id, true)); }
+  const first = new Map(), cost = new Map(), back = new Map(), done = new Set(), q = new Queue();
+  for (const s of ends) for (const l of at.get(s.id)) link(node(s.id, l.id), END, {h: s.h, wait: true, id: s.id});
+  for (const s of starts) for (const l of at.get(s.id)) { const n = node(s.id, l.id, true); cost.set(n, s.h); q.push(s.h, n); first.set(n, s.id); }
   let end = null;
   while (q.size) {
     const [c, n] = q.pop(); if (done.has(n)) continue; done.add(n);
-    if (goals.has(n)) { end = n; break; }
+    if (n === END) { end = n; break; }
     for (const e of nodes.get(n) ?? []) if (c + e.h < (cost.get(e.to) ?? Infinity)) { cost.set(e.to, c + e.h); back.set(e.to, {n, e}); q.push(c + e.h, e.to); }
   }
   if (!end) return null;
-  const steps = []; for (let n = end; back.has(n); n = back.get(n).n) steps.push(back.get(n).e);
+  const steps = []; let start = null; for (let n = end; n; n = back.get(n)?.n) { if (back.has(n)) steps.push(back.get(n).e); else start = first.get(n); }
+  if (start === steps[0].id) return null;   // out and back to the same station
   const legs = [], points = [], changes = []; let sum = 0;
   for (const e of steps.reverse()) {
     if (e.wait) continue;
@@ -148,5 +154,5 @@ export function railRoute(from, to, {lines, stationsOf, ratio, km, kmh, stop, ch
     leg.stops++; leg.to = names.get(e.id).name; sum += e.km;
     points.push(...(points.length ? e.points.slice(1) : e.points));
   }
-  return {legs, points, changes, km: sum, hours: cost.get(end)};
+  return {legs, points, changes, km: sum, hours: cost.get(end), from: start, to: steps.at(-1).id};
 }
