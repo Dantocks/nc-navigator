@@ -8,7 +8,7 @@ import {cleanTransit, loadTransit, saveTransit, changeLine, changeTimes, TIMES, 
 import {railRoute, clearRail} from "./rail.js";
 
 const MOD = "nc-navigator";
-const VERSION = "0.8.3";
+const VERSION = "0.8.6";
 // the map in map units: always 4000 wide, the height follows the proportions of the GM's image (see setMapSize)
 const IMG = {w: 4000, h: 3000};
 // numbered places, categories and the names of the districts come from a POI file or the GM (world setting "data")
@@ -35,17 +35,69 @@ function ownColors(main) {
   const of = c => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), hi = Math.max(...v); return {vivid: hi - Math.min(...v) > 60, bright: hi > 90}; }, m = of(main);
   return c => !!c && (c === main || (m.vivid ? of(c).vivid : m.bright ? of(c).bright : true));
 }
-/** line i under a map point: only its coloured part counts, not the outline; px: one pixel of the screen in map px */
-function onLine(i, x, y, px) {
-  districtCtx ??= document.createElement("canvas").getContext("2d");
-  transitShapes ??= TRANSIT.map(l => { const own = ownColors(l.color); return l.shapes.map(s => {
+/** the settings of this user for the lines: width (1 = as drawn) and hit area (1 small, 2 the coloured part, 3 the whole line) */
+const lineSetting = (key, d) => { try { const v = Number(game.settings.get(MOD, key)); return Number.isFinite(v) && v > 0 ? v : d; } catch { return d; } };
+const lineScale = () => Math.min(2, Math.max(0.3, lineSetting("lineWidth", 100) / 100));
+/** the shapes of line i on the map. band: a filled area (or the outline around one), its edges move when the width changes; otherwise a simple stroke */
+function shapesOf(i) {
+  transitShapes ??= TRANSIT.map(l => { const own = ownColors(l.color), filled = l.shapes.some(s => s.fill); return l.shapes.map(s => {
     const path = new Path2D(), scale = Math.sqrt(Math.abs((s.m[0] * s.m[3] - s.m[1] * s.m[2]) * IMG.w * IMG.h));
     path.addPath(new Path2D(s.d), new DOMMatrix([s.m[0] * IMG.w, s.m[1] * IMG.h, s.m[2] * IMG.w, s.m[3] * IMG.h, s.m[4] * IMG.w, s.m[5] * IMG.h]));
-    return {path, fill: own(s.fill), stroke: own(s.stroke), width: s.stroke ? s.w * scale : 0};
-  }).filter(s => s.fill || s.stroke); });
+    return {s, path, scale, fill: own(s.fill), stroke: own(s.stroke), width: s.stroke ? s.w * scale : 0, band: !!s.fill || (filled && /z\s*$/i.test(s.d))};
+  }); });
+  return transitShapes[i];
+}
+/** half the width of a band in map px: its area divided by the length of its edge */
+function halfOf(sh) {
+  if (sh.half === undefined) {
+    const k = 0.25, cv = document.createElement("canvas"); cv.width = IMG.w * k; cv.height = Math.ceil(IMG.h * k);
+    const ctx = cv.getContext("2d", {willReadFrequently: true}); ctx.scale(k, k); ctx.fill(sh.path);
+    const data = ctx.getImageData(0, 0, cv.width, cv.height).data; let area = 0;
+    for (let j = 3; j < data.length; j += 4) area += data[j];
+    const el = document.createElementNS("http://www.w3.org/2000/svg", "path"); el.setAttribute("d", sh.s.d);
+    sh.half = area / 255 / k / k / (el.getTotalLength() * sh.scale || 1);
+  }
+  return sh.half;
+}
+/** how far the edge of the area (in) and of its outline (out) are from the drawn edge, for lines f times as wide; negative: inside */
+function edgesAt(sh, f) {
+  const o = sh.width / 2; if (f === 1) return {in: -o, out: o};
+  const h = halfOf(sh); return {in: (h - o) * f - h, out: (h + o) * f - h};
+}
+/** line i under a map point; px: one pixel of the screen in map px */
+function onLine(i, x, y, px) {
+  districtCtx ??= document.createElement("canvas").getContext("2d");
+  const f = lineScale(), size = lineSetting("lineHit", 2);
   const near = (path, width) => { districtCtx.lineWidth = width; return districtCtx.isPointInStroke(path, x, y); };
-  return transitShapes[i].some(({path, fill, stroke, width}) => (stroke && near(path, Math.max(width, 3 * px)))
-    || (fill && districtCtx.isPointInPath(path, x, y) && !(!stroke && width > px && near(path, width - px))));   // the outline covers the edge of the area
+  const within = (path, t) => { const inside = districtCtx.isPointInPath(path, x, y); return t > 0 ? inside || near(path, 2 * t) : inside && !(t < 0 && near(path, -2 * t)); };   // the area with its edge moved by t
+  return shapesOf(i).some(sh => {
+    const {path, fill, stroke, width, band} = sh;
+    if (size >= 3) return band ? within(path, edgesAt(sh, f).out + px) : width > 0 && near(path, width * f + 2 * px);   // with the outline and one pixel more
+    if (!band) return stroke && near(path, size < 2 ? Math.max(width * f / 2, 1.5 * px) : Math.max(width * f, 3 * px));
+    if (!fill && !stroke) return false;
+    const e = edgesAt(sh, f);
+    if (size < 2) { const h = halfOf(sh), edge = stroke ? e.out : e.in; return within(path, Math.max((h + edge) / 2, 0.75 * px) - h); }   // the inner half
+    const edge = e.in < 0 ? Math.min(0, e.in + px / 2) : e.in, mid = (e.in + e.out) / 2, half = Math.max((e.out - e.in) / 2, 1.5 * px);
+    return (fill && within(path, f < 1 ? Math.max(edge, 1.5 * px - halfOf(sh)) : edge)) || (stroke && within(path, mid + half) && !within(path, mid - half));   // at least 3 pixels when lines are made narrower
+  });
+}
+/** the shapes of line i as SVG, f times as wide as drawn. Edges move outwards with a stroke in the same colour, inwards with a mask */
+function lineSVG(l, i) {
+  const f = lineScale(), at = m => `transform="matrix(${m.join(" ")})"`;
+  return shapesOf(i).map((sh, n) => {
+    const {s} = sh, d = esc(s.d), fill = shapeColor(l, s.fill), stroke = shapeColor(l, s.stroke);
+    if (f === 1 || !sh.band) return `<path d="${d}" ${at(s.m)} fill="${fill || "none"}" stroke="${stroke || "none"}" stroke-width="${s.w * f}"/>`;
+    const e = edgesAt(sh, f), w = t => (2 * Math.abs(t) / sh.scale).toPrecision(6), inv = new DOMMatrix(s.m).inverse();
+    const c = [[-0.1, -0.1], [1.1, -0.1], [-0.1, 1.1], [1.1, 1.1]].map(([x, y]) => inv.transformPoint({x, y})), xs = c.map(p => p.x), ys = c.map(p => p.y), x = Math.min(...xs), y = Math.min(...ys);
+    const frame = `x="${x}" y="${y}" width="${Math.max(...xs) - x}" height="${Math.max(...ys) - y}"`;
+    const area = (t, inner, outer) => `<path d="${d}" fill="${inner}" stroke="${t < 0 ? outer : inner}" stroke-width="${w(t)}"/>`;   // the area with its edge moved by t
+    const draw = (t, color, hole = null) => {
+      const id = `nca-${l.id}-${n}${hole === null ? "" : "h"}${color === fill && hole === null ? "f" : ""}`, cut = t < 0 || hole !== null;
+      const mask = !cut ? "" : `<mask id="${id}" maskUnits="userSpaceOnUse" ${frame}>${area(t, "#fff", "#000")}${hole === null ? "" : `${area(hole, "#000", "#fff")}${t < 0 ? `<path d="${d}" fill="none" stroke="#000" stroke-width="${w(t)}"/>` : ""}`}</mask>`;
+      return `<g ${at(s.m)}>${mask}<path d="${d}" fill="${color}" ${t > 0 ? `stroke="${color}" stroke-width="${w(t)}"` : ""}${cut ? ` mask="url(#${id})"` : ""}/></g>`;
+    };
+    return (stroke ? draw(e.out, stroke, fill ? null : e.in) : "") + (fill ? draw(e.in, fill) : "");
+  }).join("");
 }
 const HIT = {w: 30, h: 32};          // size of a location box on the image (map px)
 const SPEEDS = [                      // km/h in city traffic
@@ -1405,16 +1457,16 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       }
     };
   }
-  /** the times of the route box when they go by district */
+  /** the times of the route box when they go by district: the districts of the route count for every way to travel, the AV as well */
   districtTimes(r) {
-    const straight = [[r.from.x, r.from.y], [r.to.x, r.to.y]], missing = new Set();
+    const missing = new Set();
     const cell = (way, icon, parts, label, on = false) => {
       const t = this.districtTime(way, parts, label); t.missing.forEach(d => missing.add(d));
       return `<span class="${on ? "is-on" : ""}" title="${esc(t.tip)}"><i class="fas ${icon}"></i> ${t.hours === null ? "–" : fmtTime(t.hours)}</span>`;
     };
     const legs = r.rail?.legs ?? [];
     const train = r.rail ? cell("train", "fa-train-subway", legs.map((l, i) => ({points: r.rail.points.slice(l.at ?? 0, legs[i + 1]?.at === undefined ? undefined : legs[i + 1].at + 1), flat: lineById(l.line)?.flat ?? null})), "Train", !!this.railView) : "";
-    const row = `<div class="nca-rb-times">${r.points ? SPEEDS.map(sp => cell(sp.key, sp.icon, [{points: sp.direct ? straight : r.points, flat: null}], sp.label)).join("") : ""}${train}</div>`;
+    const row = `<div class="nca-rb-times">${r.points ? SPEEDS.map(sp => cell(sp.key, sp.icon, [{points: r.points, flat: null}], sp.direct ? "AV" : sp.label)).join("") : ""}${train}</div>`;
     const empty = !cleanTravel(game.settings.get(MOD, "travel")).times.car.some(Boolean);
     const hint = !isGM() ? "" : empty ? `<div class="nca-rb-warn"><i class="fas fa-circle-info"></i> Travel times by district: enter the minutes in the module settings.</div>`
       : missing.size ? `<div class="nca-rb-warn"><i class="fas fa-circle-info"></i> No security level: ${[...missing].map(d => esc(districtName(d))).join(", ")}</div>` : "";
@@ -1473,8 +1525,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     b.hidden = !TRANSIT.length || !mapReady; b.classList.toggle("active", this.showTransit);
     this.tipSig = "";
     const marks = allLMarks();
-    this.el.tsvg.innerHTML = !mapReady ? "" : TRANSIT.map(l => { const by = marks[l.id]; return `<g data-line="${l.id}" class="${this.lineShown(l.id) ? "is-shown" : ""}${by ? " is-marked" : ""}" style="--tc:${lineColor(l)}${by ? `;--mc:${esc(userColor(by[0]))}` : ""}"><g transform="scale(${IMG.w} ${IMG.h})">${l.shapes.map(s =>
-      `<path d="${esc(s.d)}" transform="matrix(${s.m.join(" ")})" fill="${shapeColor(l, s.fill) || "none"}" stroke="${shapeColor(l, s.stroke) || "none"}" stroke-width="${s.w}"/>`).join("")}</g></g>`; }).join("");
+    this.el.tsvg.innerHTML = !mapReady ? "" : TRANSIT.map((l, i) => { const by = marks[l.id]; return `<g data-line="${l.id}" class="${this.lineShown(l.id) ? "is-shown" : ""}${by ? " is-marked" : ""}" style="--tc:${lineColor(l)}${by ? `;--mc:${esc(userColor(by[0]))}` : ""}"><g transform="scale(${IMG.w} ${IMG.h})">${lineSVG(l, i)}</g></g>`; }).join("");
     this.hoverLines(this.linesHot ?? []);
     this.el.panel.querySelectorAll("[data-teye]").forEach(e => { e.className = this.eyeClass(e.dataset.teye); });
     this.applyBlinks();
@@ -2175,7 +2226,8 @@ function editTravel() {
  *  ".form-group": the section's title goes along in a hidden [data-searchable], and sections with hits open while searching. */
 const SETTING_GROUPS = [
   {id: "map", title: "Map", icon: "fa-map", about: "Map image, street map, transit lines, scale", keys: ["mapImage", "streetMask", "loadTransit", "mapWidthKm"]},
-  {id: "display", title: "Display", icon: "fa-palette", about: "Zones, hover, lines, icons, colours", keys: ["zoneStrength", "hoverStrength", "lineOpacity", "iconShrink", "districtColors", "blinkDelay"]},
+  {id: "display", title: "Display", icon: "fa-palette", about: "Zones, hover, icons, colours", keys: ["zoneStrength", "hoverStrength", "iconShrink", "districtColors", "blinkDelay"]},
+  {id: "lines", title: "Transit lines (NCART)", icon: "fa-train-subway", about: "Opacity, width, hit area", keys: ["lineOpacity", "lineWidth", "lineHit"]},
   {id: "trains", title: "Travel times", icon: "fa-clock", about: "By distance or by district, trains", keys: ["travelMode", "travelTimes", "railKmh", "railStop", "railChange", "lineTimes"]},
   {id: "remove", title: "Remove", icon: "fa-trash", about: "Remove the map or all POIs", keys: ["removeMap", "removePois"]},
 ];
@@ -2279,6 +2331,14 @@ Hooks.once("init", () => {
   game.settings.register(MOD, "lineOpacity", {
     name: "Transit line opacity (%)", hint: "How strongly the transit lines cover the map on your screen. 100 = solid. Only for you.",
     scope: "client", config: true, type: Number, default: 100, range: {min: 10, max: 100, step: 5}, onChange: () => applyZones(),
+  });
+  game.settings.register(MOD, "lineWidth", {
+    name: "Transit line width (%)", hint: "How wide the transit lines are on your screen. 100 = as drawn. Only for you.",
+    scope: "client", config: true, type: Number, default: 100, range: {min: 30, max: 200, step: 10}, onChange: () => { const app = NavigatorMap.instance; if (app?.el && app.view) app.drawTransit(); },
+  });
+  game.settings.register(MOD, "lineHit", {
+    name: "Transit line hit area", hint: "How close the mouse has to be before a line appears or can be clicked. Only for you.",
+    scope: "client", config: true, type: String, default: "2", choices: {1: "1 – Small: only the middle of the line", 2: "2 – Normal: the coloured part", 3: "3 – Large: the whole line and one pixel more"},
   });
   game.settings.register(MOD, "iconShrink", {
     name: "Icon size when zoomed out", hint: "Whether pins, stations and markers get smaller when you zoom out. Only for you.",

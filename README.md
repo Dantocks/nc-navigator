@@ -1,4 +1,4 @@
-# NC Navigator 0.8.3
+# NC Navigator 0.8.6
 
 An interactive city map window for **Foundry VTT V13**, for use with Cyberpunk RED – on **a map image you bring yourself**. Made for the map of the free *Night City Atlas* DLC by R. Talsorian Games.
 
@@ -58,7 +58,7 @@ In Foundry: **Add-on Modules → Install Module**, paste this link into **Manife
 https://github.com/Dantocks/nc-navigator/releases/latest/download/module.json
 ```
 
-Or by hand: unzip `nc-navigator_v0.8.3.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
+Or by hand: unzip `nc-navigator_v0.8.6.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
 
 ## Save and load
 Eight buttons for the GM at the bottom of the overview in the side panel:
@@ -96,7 +96,7 @@ The district zones on the map react as soon as map image and street map are load
 Both ask first. Deleted places only come back from a saved POI file.
 
 ## Settings
-The settings are grouped in four sections that open and close; each user's open sections are remembered, and the search opens the sections with hits.
+The settings are grouped in five sections that open and close; each user's open sections are remembered, and the search opens the sections with hits.
 
 | Section | Setting | What it does |
 |---|---|---|
@@ -106,10 +106,12 @@ The settings are grouped in four sections that open and close; each user's open 
 | | **Map width (km)** | The scale, for distances and travel times (default 10 km). |
 | **Display** | **District zone strength** | How strongly the district zones are filled, for every user on their own screen (0–200 %, 0 = only outlines). |
 | | **Hover strength** | How strongly a zone is filled (the outline stays) and a transit line glows under the mouse, for every user on their own screen (0–300 %). |
-| | **Transit line opacity** | How strongly the transit lines cover the map, for every user on their own screen (10–100 %). |
 | | **Icon size when zoomed out** | Whether pins, stations and markers get smaller when you zoom out, in four steps, for every user on their own screen. |
 | | **Blink delay** | How long the mouse has to rest before something blinks for everybody (0–2 s). |
 | | **District colours** | Button: the colours of all districts in one list, each with a button back to the module's colour. |
+| **Transit lines (NCART)** | **Transit line opacity** | How strongly the transit lines cover the map, for every user on their own screen (10–100 %). |
+| | **Transit line width** | How wide the lines are, for every user on their own screen (30–200 %, 100 = as drawn). |
+| | **Transit line hit area** | How close the mouse has to be before a line appears or can be clicked: 1 only the middle, 2 the coloured part, 3 the whole line with its outline and one pixel more. |
 | **Travel times** | **Travel times** | *By distance* (length and speed) or *By district* (fixed minutes per district), see below. |
 | | **Times per district** | Button: the minutes for every way to travel and the security level of every district. |
 | | **Train speed, Train stop, Change of trains** | For the travel times by train, see below. |
@@ -124,7 +126,7 @@ With **Travel times → By district** a route no longer counts kilometres: every
 - **Distance | District** in the route box switches between the two, only on your own screen. The setting is what everybody starts with.
 - **The module brings no values.** Enter them under **Times per district** – from your sourcebook or your own.
 - Every district counts once, also the ones where the route starts and ends. A corner that is only touched does not count.
-- The AV takes the districts on the straight line.
+- On foot, motorcycle, car and AV all count the districts of the shown route; the train counts those along its lines.
 - A line can have fixed minutes per district of its own (**Times per line** or **Edit** on the line).
 - A dash instead of a time means that a value or a security level is missing; the GM sees which district it is.
 - **Save POIs** saves the values as well.
