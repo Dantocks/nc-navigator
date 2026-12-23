@@ -71,9 +71,13 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-transit g[data-line]:is(.is-shown, .is-hover) { opacity: var(--lo, 1); }
 .nca-transit g[data-line].is-shown.is-hover { opacity: 1; }
 .nca-transit g.is-hover { filter: brightness(calc(1 + 0.2 * var(--hf, 1))) drop-shadow(0 0 calc(4px * var(--inv) * var(--hf, 1)) var(--tc)); }
+/* for a moment after the map is ready: drawn once, but not visible, so that the first hover does not stutter */
+.nca-stage.is-warm .nca-transit g[data-line]:not(.is-shown, .is-hover) { opacity: .004; transition: none; filter: brightness(1.2) drop-shadow(0 0 calc(4px * var(--inv)) var(--tc)); }
+.nca-stage.is-warm .nca-districts:not(.show-all) path:not(.is-on, .is-hover, .is-marked, .is-blink) { fill-opacity: .004; stroke-opacity: .004; }
 /* stations: places on a line, small dots in its colours, only visible together with it */
 .nca-stop { position: absolute; width: 14px; height: 14px; box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; background: var(--tc); box-shadow: 0 0 0 2px #000; cursor: pointer; z-index: 1; transform: translate(-50%, -50%) scale(var(--ico)); }
 .nca-stop.is-off:not(.is-on, .is-sel, .is-marked, .is-blink) { display: none; }
+.nca-stage.is-warm .nca-stop.is-off:not(.is-on, .is-sel, .is-marked, .is-blink) { display: block; opacity: .004; pointer-events: none; }
 .nca-stop:hover { box-shadow: 0 0 0 2px #000, 0 0 10px 4px #fff; }
 .nca-stop.is-sel { box-shadow: 0 0 0 2px #000, 0 0 0 5px #00f0ff; z-index: 2; }
 .nca-stop.is-marked { box-shadow: 0 0 0 2px #000, 0 0 0 5px var(--mc); }

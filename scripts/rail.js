@@ -109,6 +109,15 @@ function edgesOf(line, stations, ratio) {
   return edges;
 }
 
+/** a line as a network of its stations; remembered until its drawing or its stations change */
+function network(l, st, ratio) {
+  const key = `${ratio}|${st.map(p => `${p.id},${p.x},${p.y}`).join(";")}`;
+  if (cache.get(l.id)?.key !== key) cache.set(l.id, {key, edges: edgesOf(l, st, ratio)});
+  return cache.get(l.id).edges;
+}
+/** build it ahead of the first route */
+export const prepareLine = (line, stations, ratio) => { network(line, stations, ratio); };
+
 /** from, to: a station (id) or several with the hours it takes to walk there, [{id, h}] – the best pair is taken, hours then contains both walks.
  *  the fastest connection between two stations: {legs: [{line, name, color, to, stops, at}], points, changes: [[x, y]], km, hours, from, to (ids of the stations)} – null when there is none.
  *  lines: [{id, name, color, shapes, kmh?, stop?, change?}], stationsOf(id): places on a line, km: width of the map; kmh, stop and change (minutes)
@@ -122,10 +131,9 @@ export function railRoute(from, to, {lines, stationsOf, ratio, km, kmh, stop, ch
   const link = (a, b, e) => { if (!nodes.has(a)) nodes.set(a, []); nodes.get(a).push({to: b, ...e}); };
   const at = new Map();   // station → its lines
   for (const l of lines) {
-    const st = stationsOf(l.id), key = `${ratio}|${st.map(p => `${p.id},${p.x},${p.y}`).join(";")}`;
-    if (cache.get(l.id)?.key !== key) cache.set(l.id, {key, edges: edgesOf(l, st, ratio)});
+    const st = stationsOf(l.id);
     for (const p of st) { names.set(p.id, p); at.set(p.id, [...(at.get(p.id) ?? []), l]); }
-    for (const e of cache.get(l.id).edges) {
+    for (const e of network(l, st, ratio)) {
       const h = e.len * km / own.get(l.id).kmh;
       link(node(e.a, l.id, true), node(e.b, l.id), {h, km: e.len * km, line: l, id: e.b, points: e.points});
       link(node(e.b, l.id, true), node(e.a, l.id), {h, km: e.len * km, line: l, id: e.a, points: [...e.points].reverse()});

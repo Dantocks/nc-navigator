@@ -5,10 +5,10 @@ import {CATEGORIES as DEFAULT_CATEGORIES} from "./data.js";
 import {Dialog} from "./dialog.js";
 import {imagePath, cleanTravel, LEVELS, cleanData, categoriesOf, savePois, loadPois, deletePoi, removePois, changeCategories, changeDistrict, changeDistrictColors, moduleColor, clearDistrict, districtsOf, saveMap, loadMap, saveStreetMap, loadStreetMap, removeMap} from "./files.js";
 import {cleanTransit, loadTransit, saveTransit, changeLine, changeTimes, TIMES, lineColor, shapeColor} from "./transit.js";
-import {railRoute, clearRail} from "./rail.js";
+import {railRoute, clearRail, prepareLine} from "./rail.js";
 
 const MOD = "nc-navigator";
-const VERSION = "0.8.7";
+const VERSION = "0.8.8";
 // the map in map units: always 4000 wide, the height follows the proportions of the GM's image (see setMapSize)
 const IMG = {w: 4000, h: 3000};
 // numbered places, categories and the names of the districts come from a POI file or the GM (world setting "data")
@@ -488,17 +488,9 @@ async function readableImage(src) {
     finally { if (url) URL.revokeObjectURL(url); }
   }
 }
-class Router {
-  constructor() { this.ready = null; }
-  load() {
-    this.ready ??= readableImage(maskSrc()).then(({data, w, h}) => {
-      this.W = w; this.H = h;
-      this.grid = new Uint8Array(w * h);   // 0 water, 1 land, 2 street
-      for (let i = 0; i < this.grid.length; i++) { const v = data[i * 4]; this.grid[i] = v > 190 ? 2 : v > 60 ? 1 : 0; }
-      return this;
-    }).catch(e => { this.ready = null; throw e; });   // the next route tries again
-    return this.ready;
-  }
+/** the search on the street map. Uses nothing from outside this class: its source also runs in a worker. */
+class StreetGrid {
+  constructor(W, H, grid) { this.W = W; this.H = H; this.grid = grid; }   // grid: 0 water, 1 land, 2 street
   /** nearest passable cell (street preferred) around a grid point */
   snap(gx, gy) {
     const {W, H, grid} = this;
@@ -577,21 +569,65 @@ class Router {
     // the stretch from the clicked points to the street
     const lead = (p, c) => Math.hypot(p.x * W - (c % W + 0.5), p.y * H - (((c / W) | 0) + 0.5));
     len += lead(a, s) + lead(b, t);
-    return {points: [[a.x, a.y], ...simplify(pts, 1.2 / W), [b.x, b.y]], km: len / W * kmPerMapWidth()};
+    return {points: [[a.x, a.y], ...this.simplify(pts, 1.2 / W), [b.x, b.y]], len: len / W};
+  }
+  /** Ramer–Douglas–Peucker on normalized points */
+  simplify(pts, eps) {
+    if (pts.length < 3) return pts;
+    const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+    const stack = [[0, pts.length - 1]];
+    while (stack.length) {
+      const [a, b] = stack.pop(); let max = 0, idx = -1;
+      const [ax, ay] = pts[a], [bx, by] = pts[b], dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1e-9;
+      for (let i = a + 1; i < b; i++) { const d = Math.abs(dy * pts[i][0] - dx * pts[i][1] + bx * ay - by * ax) / L; if (d > max) { max = d; idx = i; } }
+      if (max > eps && idx > 0) { keep[idx] = 1; stack.push([a, idx], [idx, b]); }
+    }
+    return pts.filter((_, i) => keep[i]);
   }
 }
-/** Ramer–Douglas–Peucker on normalized points */
-function simplify(pts, eps) {
-  if (pts.length < 3) return pts;
-  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
-  const stack = [[0, pts.length - 1]];
-  while (stack.length) {
-    const [a, b] = stack.pop(); let max = 0, idx = -1;
-    const [ax, ay] = pts[a], [bx, by] = pts[b], dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1e-9;
-    for (let i = a + 1; i < b; i++) { const d = Math.abs(dy * pts[i][0] - dx * pts[i][1] + bx * ay - by * ax) / L; if (d > max) { max = d; idx = i; } }
-    if (max > eps && idx > 0) { keep[idx] = 1; stack.push([a, idx], [idx, b]); }
+/** the street map and its routes. The search runs in the background (worker), so that Foundry goes on meanwhile; where a browser or host does not allow that, it runs here. */
+class Router {
+  constructor() { this.ready = null; this.streets = null; this.jobs = new Map(); this.count = 0; }
+  load() {
+    this.ready ??= readableImage(maskSrc()).then(({data, w, h}) => {
+      const grid = new Uint8Array(w * h);
+      for (let i = 0; i < grid.length; i++) { const v = data[i * 4]; grid[i] = v > 190 ? 2 : v > 60 ? 1 : 0; }
+      this.streets = new StreetGrid(w, h, grid);
+      this.startWorker();
+      return this;
+    }).catch(e => { this.ready = null; throw e; });   // the next route tries again
+    return this.ready;
   }
-  return pts.filter((_, i) => keep[i]);
+  startWorker() {
+    if (this.closed) return;
+    let url = "";
+    try {
+      url = URL.createObjectURL(new Blob([`const Grid = (${StreetGrid}); let g; onmessage = ({data: d}) => { if (d.grid) g = new Grid(d.W, d.H, d.grid); else postMessage({id: d.id, way: g.route(d.a, d.b)}); };`], {type: "text/javascript"}));
+      const worker = this.worker = new Worker(url), {W, H, grid} = this.streets;
+      worker.onmessage = ({data: {id, way}}) => { this.jobs.get(id)?.done(way); this.jobs.delete(id); };
+      worker.onerror = ev => { ev.preventDefault?.(); this.stopWorker(); };
+      worker.postMessage({W, H, grid});
+    } catch (e) { this.stopWorker(); }
+    finally { if (url) setTimeout(() => URL.revokeObjectURL(url), 10000); }
+  }
+  /** no worker (any more): what is still open is searched here */
+  stopWorker() {
+    this.worker?.terminate(); this.worker = null;
+    const open = [...this.jobs.values()]; this.jobs.clear();
+    for (const {a, b, done} of open) done(this.streets.route(a, b));
+  }
+  /** the street map was replaced */
+  close() { this.closed = true; if (this.streets) this.stopWorker(); }
+  /** the way over the streets between two normalized points → {points, km} or null */
+  async route(a, b) {
+    const p = {x: a.x, y: a.y}, q = {x: b.x, y: b.y};
+    const way = !this.worker ? this.streets.route(p, q) : await new Promise(done => {
+      const id = ++this.count, timer = setTimeout(() => { if (this.jobs.has(id)) this.stopWorker(); }, 15000);
+      this.jobs.set(id, {a: p, b: q, done: w => { clearTimeout(timer); done(w); }});
+      this.worker.postMessage({id, a: p, b: q});
+    });
+    return way && {points: way.points, km: way.len * kmPerMapWidth()};
+  }
 }
 let router = new Router();   // replaced when the GM chooses another street map
 const fmtTime = h => { const m = Math.max(1, Math.round(h * 60)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`; };
@@ -1123,6 +1159,21 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     mapReady = on;
     if (!on) { this.hoverD = null; this.tipSig = ""; if (this.el?.hover) this.el.hover.hidden = true; }
     if (this.el && this.view) { this.drawDistricts(); this.drawTransit(); this.drawPlaces(); }
+    if (on) this.warmUp();
+  }
+  /** once after the map is ready: what would make the first hover and the first route stutter is done now, in small steps while nothing else is going on */
+  warmUp() {
+    const stage = this.el?.stage; if (!stage || this.warmed === stage) return;
+    this.warmed = stage;
+    setTimeout(() => { stage.classList.add("is-warm"); setTimeout(() => stage.classList.remove("is-warm"), 300); }, 200);   // the graphics card prepares the glow of the lines (invisible)
+    const idle = window.requestIdleCallback ? f => window.requestIdleCallback(f, {timeout: 5000}) : f => setTimeout(f, 100);
+    const lines = TRANSIT.filter(l => l.ride).map(l => l.id);
+    const next = () => {
+      const l = lineById(lines.shift()); if (!l || !mapReady || this.warmed !== stage || !this.el) return;
+      try { prepareLine(l, stationsOf(l.id), IMG.w / IMG.h); } catch (e) { console.warn(MOD, e); }
+      if (lines.length) idle(next);
+    };
+    setTimeout(() => idle(next), 800);
   }
   fitScale() { const r = this.el.vp.getBoundingClientRect(); return Math.min(r.width / IMG.w, r.height / IMG.h) || 0.1; }
   fit() {
@@ -1356,15 +1407,28 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   }
 
   // ---------- route ----------
-  /** the way on foot between a point of the route and a station; remembered, because settings can change the ride but not this way */
-  walkTo(point, st) {
-    const key = [point.x, point.y, st.x, st.y, !!router.grid].join();
-    if (!this.walks?.has(key)) {
-      const a = [point.x, point.y], b = [st.x, st.y];
-      const way = router.grid && maskSrc() ? router.route(point, st) : {points: [], km: Math.hypot(b[0] - a[0], (b[1] - a[1]) * IMG.h / IMG.w) * kmPerMapWidth()};
-      (this.walks ??= new Map()).set(key, way && {points: [a, ...way.points, b], km: way.km});
-    }
-    return this.walks.get(key);
+  /** the stations of the lines that can be ridden */
+  rideStations() { return [...new Map(TRANSIT.filter(l => l.ride).flatMap(l => stationsOf(l.id)).map(p => [p.id, p])).values()]; }
+  /** the stations a ride can start or end at: the point itself, or the nearest ones (walk: the point is no station) */
+  stationsNear(p, stations) {
+    const own = stations.find(s => s.id === p.placeId); if (own) return [{st: own, walk: false}];
+    const dist = s => Math.hypot(p.x - s.x, (p.y - s.y) * IMG.h / IMG.w);
+    return [...stations].sort((s, t) => dist(s) - dist(t)).slice(0, 4).map(st => ({st, walk: true}));
+  }
+  walkKey(p, st) { return [p.x, p.y, st.x, st.y].join(); }
+  /** the walks between start / destination and the stations around them that are not known yet; remembered, because settings can change the ride but not these ways */
+  missingWalks(from, to) {
+    if (!mapReady || !from || !to) return [];
+    const stations = this.rideStations(); if (stations.length < 2) return [];
+    return [from, to].flatMap(p => this.stationsNear(p, stations).filter(n => n.walk && !this.walks?.has(this.walkKey(p, n.st))).map(n => [p, n.st]));
+  }
+  async findWalks(from, to) {
+    const walks = this.walks ??= new Map();
+    await Promise.all(this.missingWalks(from, to).map(async ([p, st]) => {
+      const a = [p.x, p.y], b = [st.x, st.y];
+      const way = router.streets && maskSrc() ? await router.route(p, st) : {points: [], km: Math.hypot(b[0] - a[0], (b[1] - a[1]) * IMG.h / IMG.w) * kmPerMapWidth()};
+      walks.set(this.walkKey(p, st), way && {points: [a, ...way.points, b], km: way.km});
+    }));
   }
   /** the connection by train (null: none), with the speed and times from the settings. Without a station at the start or the destination
    *  the way there is walked: the nearest stations are tried, the shortest time altogether wins. footKm: the whole way on foot – only a faster ride is offered */
@@ -1372,11 +1436,10 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     if (!mapReady || !from || !to) return null;
     const num = (k, d) => { const v = Number(game.settings.get(MOD, k)); return Number.isFinite(v) && v >= 0 ? v : d; };
     try {
-      const lines = TRANSIT.filter(l => l.ride), stations = [...new Map(lines.flatMap(l => stationsOf(l.id)).map(p => [p.id, p])).values()];
+      const lines = TRANSIT.filter(l => l.ride), stations = this.rideStations();
       if (stations.length < 2) return null;
-      const foot = SPEEDS.find(s => s.key === "foot").kmh, dist = (p, s) => Math.hypot(p.x - s.x, (p.y - s.y) * IMG.h / IMG.w);
-      const near = p => stations.some(s => s.id === p.placeId) ? [{id: p.placeId, h: 0, walk: null}]
-        : [...stations].sort((s, t) => dist(p, s) - dist(p, t)).slice(0, 4).map(s => ({id: s.id, walk: this.walkTo(p, s)})).filter(s => s.walk).map(s => ({...s, h: s.walk.km / foot}));
+      const foot = SPEEDS.find(s => s.key === "foot").kmh;
+      const near = p => this.stationsNear(p, stations).map(({st, walk}) => walk ? {id: st.id, walk: this.walks?.get(this.walkKey(p, st))} : {id: st.id, h: 0, walk: null}).filter(s => s.h === 0 || s.walk).map(s => ({...s, h: s.walk ? s.walk.km / foot : 0}));
       const starts = near(from), ends = near(to);
       const rail = railRoute(starts, ends, {lines: lines.map(l => ({...l, color: lineColor(l)})), stationsOf, ratio: IMG.w / IMG.h,
         km: kmPerMapWidth(), kmh: Math.max(1, num("railKmh", 60)), stop: num("railStop", 1), change: num("railChange", 4)});
@@ -1392,6 +1455,10 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   /** lines, stations or settings have changed: my own route follows */
   updateRail() {
     const r = this.route; if (!r?.from || !r.to || (r.uid ?? game.user.id) !== game.user.id || r.busy) return;
+    if (this.missingWalks(r.from, r.to).length) {   // other stations are close now: the ways there first
+      this.findWalks(r.from, r.to).then(() => { if (this.route === r && !this.missingWalks(r.from, r.to).length) { this.updateRail(); this.drawRoute(); } }).catch(e => console.error(MOD, e));
+      return;
+    }
     r.rail = this.findRail(r.from, r.to, r.km); r.byRail = !!r.byRail && !!r.rail;
   }
   /** what is sent to the others: the route with the view that is open here */
@@ -1400,7 +1467,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     return r?.from && r.to ? {from: r.from, to: r.to, points: r.points ?? null, km: r.km ?? null, rail: r.rail ?? null, byRail: !!this.railView, uid: r.uid ?? game.user.id} : null;
   }
   async setRoute(from, to, {byRail = false} = {}) {
-    this.route = {from, to, uid: game.user.id, busy: true};   // my route – drawn in my colour
+    const mine = this.route = {from, to, uid: game.user.id, busy: true}, late = () => this.route !== mine;   // my route – drawn in my colour; late: another one was chosen meanwhile
     if (from && to && this.mode?.startsWith("route")) this.setMode(null);
     if (from && to) {
       this.drawRoute(true);
@@ -1408,13 +1475,17 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
         let streets = !!maskSrc();
         if (streets) try { await router.load(); } catch (e) { streets = false; notify(`No route over the streets: ${e.message}. The direct way is shown.`, "warn"); }
         await new Promise(r => setTimeout(r, 30));   // let "Finding the way …" show
+        if (late()) return;
         // without a street map the route is the straight line (km: null → shown as "direct")
-        const res = streets ? router.route(from, to) : {points: [[from.x, from.y], [to.x, to.y]], km: null};
-        this.walks = null;
+        const res = streets ? await router.route(from, to) : {points: [[from.x, from.y], [to.x, to.y]], km: null};
+        if (late()) return;
+        this.walks = new Map();
+        await this.findWalks(from, to);
+        if (late()) return;
         const rail = this.findRail(from, to, res?.km);
         if (!res && !rail) notify("No way over the streets found between these points.", "warn");
         this.route = {from, to, uid: game.user.id, ...(res ?? {}), rail, byRail: !!rail && (byRail || !res)};
-      } catch (e) { console.error(MOD, e); notify(`Routing failed: ${e.message}`, "error"); }
+      } catch (e) { if (late()) return; console.error(MOD, e); notify(`Routing failed: ${e.message}`, "error"); }
     }
     if (this.route) delete this.route.busy;
     this.drawRoute();
@@ -2347,7 +2418,7 @@ Hooks.once("init", () => {
   game.settings.register(MOD, "streetMask", {
     name: "Street map", hint: "Same section as the map: white = street, grey = land, black = water. Routes follow it; the map becomes active with both images.",
     scope: "world", config: true, type: String, default: "", filePicker: "image",
-    onChange: () => { router = new Router(); NavigatorMap.instance?.setMapImage(); },
+    onChange: () => { router.close(); router = new Router(); NavigatorMap.instance?.setMapImage(); },
   });
   game.settings.register(MOD, "settingsOpen", {scope: "client", config: false, type: Array, default: []});
   game.settings.register(MOD, "zoneStrength", {
