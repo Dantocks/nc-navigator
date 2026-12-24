@@ -119,7 +119,7 @@ function network(l, st, ratio) {
 export const prepareLine = (line, stations, ratio) => { network(line, stations, ratio); };
 
 /** from, to: a station (id) or several with the hours it takes to walk there, [{id, h}] – the best pair is taken, hours then contains both walks.
- *  the fastest connection between two stations: {legs: [{line, name, color, to, stops, at}], points, changes: [[x, y]], km, hours, from, to (ids of the stations)} – null when there is none.
+ *  the fastest connection between two stations: {legs: [{line, name, color, to, stops}], points, changes: [[x, y]], km, hours, from, to (ids of the stations)} – null when there is none.
  *  lines: [{id, name, color, shapes, kmh?, stop?, change?}], stationsOf(id): places on a line, km: width of the map; kmh, stop and change (minutes)
  *  count for lines without own values. The change time is the one of the line you change to. */
 export function railRoute(from, to, {lines, stationsOf, ratio, km, kmh, stop, change}) {
@@ -158,7 +158,7 @@ export function railRoute(from, to, {lines, stationsOf, ratio, km, kmh, stop, ch
   for (const e of steps.reverse()) {
     if (e.wait) continue;
     let leg = legs.at(-1);
-    if (leg?.line !== e.line.id) { if (leg) changes.push(e.points[0]); legs.push(leg = {line: e.line.id, name: e.line.name, color: e.line.color, stops: 0, at: Math.max(0, points.length - 1)}); }
+    if (leg?.line !== e.line.id) { if (leg) changes.push(e.points[0]); legs.push(leg = {line: e.line.id, name: e.line.name, color: e.line.color, stops: 0}); }
     leg.stops++; leg.to = names.get(e.id).name; sum += e.km;
     points.push(...(points.length ? e.points.slice(1) : e.points));
   }

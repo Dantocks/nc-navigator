@@ -1,4 +1,4 @@
-# NC Navigator 0.8.9
+# NC Navigator 0.8.10
 
 An interactive city map window for **Foundry VTT V13**, for use with Cyberpunk RED – on **a map image you bring yourself**. Made for the map of the free *Night City Atlas* DLC by R. Talsorian Games.
 
@@ -58,7 +58,7 @@ In Foundry: **Add-on Modules → Install Module**, paste this link into **Manife
 https://github.com/Dantocks/nc-navigator/releases/latest/download/module.json
 ```
 
-Or by hand: unzip `nc-navigator_v0.8.9.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
+Or by hand: unzip `nc-navigator_v0.8.10.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
 
 ## Save and load
 Eight buttons for the GM at the bottom of the overview in the side panel:
@@ -87,7 +87,7 @@ Journal and battlemap links only work in the world they come from; links that do
 - **Colours:** next to every colour is its hex code, to type or to copy.
 - **New place:** button **New place** (toolbar or overview), then click on the map, or right-click the map.
 - **Categories:** open one in the overview → **Edit** (name, icon) or **Delete** (its places stay). **New category** is in the overview.
-- **Districts:** open one → **Edit** (name, description, facts, security level, colour) or **Delete texts** (name and texts go, the zone stays). The shape of a zone cannot be changed.
+- **Districts:** open one → **Edit** (name, description, facts, security level, colour) or **Delete texts** (name and texts go, the zone stays). The shape of a zone cannot be changed. The security level is heavy, medium, light or a text of your own, *Hardened* if you like; the card then shows for example *Heavy (hardened)*.
 
 The district zones on the map react as soon as map image and street map are loaded.
 
@@ -109,33 +109,18 @@ The settings are grouped in five sections that open and close; each user's open 
 | **Display** | **Reset keeps Districts and NCART** | Reset and Reset All leave the two buttons as they are. For every user. |
 | | **District zone strength** | How strongly the district zones are filled, for every user on their own screen (0–200 %, 0 = only outlines). |
 | | **Hover strength** | How strongly a zone is filled (the outline stays) and a transit line glows under the mouse, for every user on their own screen (0–300 %). |
-| | **Icon size when zoomed out** | Whether pins, stations and markers get smaller when you zoom out, in four steps, for every user on their own screen. |
+| | **Icon size** | How large pins, stations and markers are on the map, from L to XXXS (default M), for every user on their own screen. |
 | | **Blink delay** | How long the mouse has to rest before something blinks for everybody (0–2 s). |
 | | **District colours** | Button: the colours of all districts in one list, each with a button back to the module's colour. |
 | **Transit lines (NCART)** | **Transit line opacity** | How strongly the transit lines cover the map, for every user on their own screen (10–100 %). |
 | | **Transit line width** | How wide the lines are, for every user on their own screen (30–200 %, 100 = as drawn). |
 | | **Transit line hit area** | How close the mouse has to be before a line appears or can be clicked: 1 only the middle, 2 the coloured part, 3 the whole line with its outline and one pixel more. |
-| **Travel times** | **Travel times** | *By distance* (length and speed) or *By district* (fixed minutes per district), see below. |
-| | **Times per district** | Button: the minutes for every way to travel, by security level. |
-| | **Train speed, Train stop, Change of trains** | For the travel times by train, see below. |
+| **Travel times** | **Train speed, Train stop, Change of trains** | For the travel times by train, see below. |
 | | **Times per line** | Button: speed, stop and change for every single line. |
 | **Remove** | **Remove map** | Button: removes map image and street map from this world – places, districts and transit lines stay. |
 | | **Delete POIs** | Button: deletes all places with their texts and links, on request names and texts of the districts as well – zones and map stay. |
 
 Both buttons ask first and offer to save before removing.
-
-### Travel times by district
-With **Travel times → By district** a route no longer counts kilometres: every district on its way adds a fixed number of minutes, depending on the security level of the district (heavy, medium or light). Speed, stops and changes of trains do not count then. Resting the mouse on a time in the route box shows how it adds up.
-- **Distance | District "RAW"** in the route box switches between the two, only on your own screen. The setting is what everybody starts with.
-- **This way of counting is very rough:** every district counts in full, even if the route only runs through a small part of it. Short ways therefore take far too long; *Distance* is the realistic one.
-- By train every district counts once as well: with the time of the train where it runs, on foot only where you just walk.
-- **The module brings no values.** Enter them under **Times per district** – from your sourcebook or your own.
-- Every district counts once, also the ones where the route starts and ends. A corner that is only touched does not count.
-- On foot, motorcycle, car and AV all count the districts of the shown route; the train counts those along its lines.
-- A line can have fixed minutes per district of its own (**Times per line** or **Edit** on the line).
-- **The security level of a district** is set on its card → **Edit**: heavy, medium, light or a text of your own, and *Hardened* if you like. The card then shows for example *Heavy (hardened)*. Hardened does not change the times; all custom levels share the column *Custom*.
-- A dash instead of a time means that a value or a security level is missing; the GM sees which district it is.
-- **Save POIs** saves the values as well.
 
 ### Street map
 The routes follow the street map. It is an image with the **same section and proportions** as your map, in three colours:

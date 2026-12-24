@@ -11,8 +11,8 @@ const num = v => typeof v === "number" && Number.isFinite(v);
 const list = (v, max, fn) => (Array.isArray(v) ? v : []).filter(isObj).slice(0, max).map(fn).filter(Boolean);
 const text = v => typeof v === "string" ? v.trim().slice(0, 100) : "";
 const round = v => Number(v.toPrecision(9));
-/** times of a line for the routes by train: speed (km/h), stop and change (minutes), flat: minutes per district when travel times go by district – only what differs from the module settings */
-export const TIMES = {kmh: [1, 1000], stop: [0, 120], change: [0, 240], flat: [1, 600]};
+/** times of a line for the routes by train: speed (km/h), stop and change (minutes) – only what differs from the module settings */
+export const TIMES = {kmh: [1, 1000], stop: [0, 120], change: [0, 240]};
 export const timesOf = x => Object.fromEntries(Object.entries(TIMES).filter(([k, [lo, hi]]) => num(x?.[k]) && x[k] >= lo && x[k] <= hi).map(([k]) => [k, x[k]]));
 
 /** the world setting "transit": lines with shapes (path data + matrix onto the map, 0–1 in both directions) and stations (0–1); ratio: width / height of the drawing.
@@ -207,11 +207,11 @@ export function saveTransit() {
   say(`${t.lines.length} transit lines saved.`);
   return true;
 }
-/** the own times of several lines at once: {id: {kmh, stop, change, flat}} – what is missing follows the module settings again */
+/** the own times of several lines at once: {id: {kmh, stop, change}} – what is missing follows the module settings again */
 export async function changeTimes(times) {
   if (!game.user.isGM) return;
   const t = current();
-  await game.settings.set(MOD, "transit", {...t, lines: t.lines.map(l => { if (!times[l.id]) return l; const {kmh, stop, change, flat, ...rest} = l; return {...rest, ...timesOf(times[l.id])}; })});
+  await game.settings.set(MOD, "transit", {...t, lines: t.lines.map(l => { if (!times[l.id]) return l; const {kmh, stop, change, ...rest} = l; return {...rest, ...timesOf(times[l.id])}; })});
 }
 /** change name, description or colour of a line */
 export async function changeLine(id, patch) {

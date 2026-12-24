@@ -38,16 +38,15 @@ export function cleanData(d) {
     noCategories: d?.noCategories === true,   // the GM deleted all categories: do not bring the default ones back
   };
 }
-/** the world setting "travel": minutes per district for every way to travel, by the security level of the district (shown as Heavy, Medium, Light or a text of the GM) – all entered by the GM */
-export const LEVELS = ["high", "medium", "low", "custom"], WAYS = ["foot", "bike", "car", "av", "train"];
+/** the world setting "travel" (its old name): the security levels of the districts, shown as Heavy, Medium, Light or a text of the GM */
+export const LEVELS = ["high", "medium", "low", "custom"];
 export const LEVEL_NAMES = {high: "Heavy", medium: "Medium", low: "Light", custom: "Custom"};
-export function cleanTravel(v) {
-  const min = x => typeof x === "number" && x > 0 && x <= 1440 ? x : null;
-  return {times: Object.fromEntries(WAYS.map(w => [w, LEVELS.map((_, i) => min(v?.times?.[w]?.[i]))])), levels: entries(v?.levels, x => LEVELS.includes(x) ? x : null),
+export function cleanLevels(v) {
+  return {levels: entries(v?.levels, x => LEVELS.includes(x) ? x : null),
     custom: entries(v?.custom, x => typeof x === "string" && x.trim() ? x.trim().slice(0, 60) : null),   // the text of a "custom" level
-    hardened: entries(v?.hardened, x => x === true ? true : null)};   // only shown, it does not change a time
+    hardened: entries(v?.hardened, x => x === true ? true : null)};
 }
-const hasTravel = t => Object.keys(t.levels).length > 0 || WAYS.some(w => t.times[w].some(Boolean));
+const hasLevels = t => Object.keys(t.levels).length > 0;
 export const categoriesOf = data => Object.keys(data.categories).length || data.noCategories ? data.categories : DEFAULT_CATEGORIES;
 
 const TEXTS = ["name", "desc", "manager", "security", "gangs", "danger"];
@@ -111,7 +110,7 @@ export function savePois() {
   const data = cleanData(get("data")), {places, categories, noCategories} = data, {districts, districtPaths} = districtsOf(data), c = get("custom") ?? {}, own = c.places ?? [], transit = cleanTransit(get("transit")), nl = transit.lines.length;
   const n = own.length + places.length, nd = Object.keys(districts).length;
   if (!n && !nl && !textCount(districts)) { say("there are no POIs to save yet.", "warn"); return false; }
-  download({type: POIS, format: FORMAT, widthKm: get("mapWidthKm"), places, categories, noCategories, ownPlaces: own, edits: c.edits ?? {}, districts, districtPaths, ...(nl ? {transit} : {}), ...(hasTravel(cleanTravel(get("travel"))) ? {travel: cleanTravel(get("travel"))} : {}), journals: get("journals") ?? {}, scenes: get("scenes") ?? {}}, `nc-navigator_POIs_${stamp()}.json`);
+  download({type: POIS, format: FORMAT, widthKm: get("mapWidthKm"), places, categories, noCategories, ownPlaces: own, edits: c.edits ?? {}, districts, districtPaths, ...(nl ? {transit} : {}), ...(hasLevels(cleanLevels(get("travel"))) ? {travel: cleanLevels(get("travel"))} : {}), journals: get("journals") ?? {}, scenes: get("scenes") ?? {}}, `nc-navigator_POIs_${stamp()}.json`);
   say(`${n} places, ${nd} districts${nl ? ` and ${nl} transit lines` : ""} saved.`);
   return true;
 }
@@ -122,14 +121,14 @@ export async function loadPois(file = null) {
   let own = cleanOwn(d.ownPlaces), edits = cleanEdits(d.edits);
   const data = cleanData(d), transit = cleanTransit(d.transit), nl = transit.lines.length, journals = cleanLinks(d.journals), scenes = cleanLinks(d.scenes);
   const num = x => Object.keys(x).length, count = data.places.length + own.length, nd = num(data.districts);
-  const travel = cleanTravel(d.travel), withTravel = hasTravel(travel);
-  const takeTravel = async () => {   // what the file does not contain stays
-    const t = cleanTravel(get("travel"));
-    await set("travel", {times: Object.fromEntries(WAYS.map(w => [w, travel.times[w].map((x, i) => x ?? t.times[w][i])])), levels: {...t.levels, ...travel.levels}, custom: {...t.custom, ...travel.custom},
+  const travel = cleanLevels(d.travel), withLevels = hasLevels(travel);
+  const takeLevels = async () => {   // what the file does not contain stays
+    const t = cleanLevels(get("travel"));
+    await set("travel", {levels: {...t.levels, ...travel.levels}, custom: {...t.custom, ...travel.custom},
       // a district whose level comes from the file takes "hardened" from there too (older files do not know it)
       hardened: d.travel?.hardened ? {...Object.fromEntries(Object.entries(t.hardened).filter(([k]) => !travel.levels[k])), ...travel.hardened} : t.hardened});
   };
-  if (!count && !nd && !nl && withTravel) { await takeTravel(); return say("travel times per district loaded."); }
+  if (!count && !nd && !nl && withLevels) { await takeLevels(); return say("security levels of the districts loaded."); }
   if (!count && !nd && !nl) return say("the file contains no usable places, districts or transit lines.", "error");
   const now = () => ({data: cleanData(get("data")), custom: get("custom") ?? {}, journals: get("journals") ?? {}, scenes: get("scenes") ?? {}});
   let old = now();
@@ -156,7 +155,7 @@ export async function loadPois(file = null) {
   await set("data", !add ? data : {places: join(old.data.places, data.places, "code"), categories, noCategories: !Object.keys(categories).length,
     districts: mergeDistricts(old.data.districts, data.districts), districtPaths: {...old.data.districtPaths, ...data.districtPaths}});
   const km = Number(d.widthKm); if ((!had || !add) && km >= 2 && km <= 60) await set("mapWidthKm", km);
-  if (withTravel) await takeTravel();
+  if (withLevels) await takeLevels();
   const lost = journals.lost + scenes.lost;
   say(`${count} places, ${nd} districts${nl ? ` and ${nl} transit lines` : ""} loaded.`);
   if (lost) say(`${lost} journal / battlemap links were left out – they do not exist in this world.`, "warn");
@@ -184,14 +183,14 @@ export async function changeDistrict(k, patch) {
 /** GM: the security level of a district ("" = none), the text of a custom one, and whether it is hardened */
 export async function changeLevel(k, {level, custom = "", hardened = false}) {
   if (!game.user.isGM) return;
-  const old = cleanTravel(get("travel")), t = foundry.utils.deepClone(old);
+  const old = cleanLevels(get("travel")), t = foundry.utils.deepClone(old);
   for (const x of [t.levels, t.custom, t.hardened]) delete x[k];
   if (LEVELS.includes(level) && (level !== "custom" || custom.trim())) {
     t.levels[k] = level;
     if (level === "custom") t.custom[k] = custom;
     if (hardened) t.hardened[k] = true;
   }
-  if (["levels", "custom", "hardened"].some(x => old[x][k] !== t[x][k])) await set("travel", cleanTravel(t));
+  if (["levels", "custom", "hardened"].some(x => old[x][k] !== t[x][k])) await set("travel", cleanLevels(t));
 }
 /** GM: the colours of several districts at once ({A: "#ff0000", …}) */
 export async function changeDistrictColors(colors) {
