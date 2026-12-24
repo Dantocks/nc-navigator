@@ -1,4 +1,4 @@
-# NC Navigator 0.8.10
+# NC Navigator 0.8.11
 
 An interactive city map window for **Foundry VTT V13**, for use with Cyberpunk RED – on **a map image you bring yourself**. Made for the map of the free *Night City Atlas* DLC by R. Talsorian Games.
 
@@ -35,7 +35,7 @@ Only use map images you are allowed to use, and only share them where you may.
 - **Open:** Token Controls (left toolbar) → map icon "NC Navigator", or a key binding of your choice in Configure Controls
 - **Map:** drag to move, mouse wheel to zoom, right-click for the menu
 - **Places** (GM): name, description, GM notes, categories, icon (from the category, chosen or an image of your own) and colour; hide them from players, move or delete them. Lines like `Nearby: The market` at the end of a description are shown as a list, as on the district cards (transit lines too)
-- **Save / Load POIs** and **Save / Load Map** (GM): everything in files, for backups or to move to another world (see below)
+- **Backup** (GM): everything in one file, to keep it safe or to move to another world. POIs, map, street map and transit lines can also be saved and loaded one by one (see below)
 - **Search and categories:** Bars & Clubs, Restaurants, Shops, Medical, Corporations, Gangs and more
 - **Shared marks (live):** a click on a place marks it for everybody, in the user's colour; another click removes the mark (players need a GM online to remove other users' marks). Only want to read? **Right-click → Show info** (also *District* and *Line*) opens the card without marking anything. The switch **Not highlighted / Highlighted** on every card shows and changes the mark
 - **Markers for everybody:** "I am here", "We are here" and any number of pins, with own name and symbol
@@ -58,10 +58,18 @@ In Foundry: **Add-on Modules → Install Module**, paste this link into **Manife
 https://github.com/Dantocks/nc-navigator/releases/latest/download/module.json
 ```
 
-Or by hand: unzip `nc-navigator_v0.8.10.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
+Or by hand: unzip `nc-navigator_v0.8.11.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
 
 ## Save and load
-Eight buttons for the GM at the bottom of the overview in the side panel:
+For the GM under Module Settings → **Files & Backup**; the button **Files & Backup** at the bottom of the overview leads there.
+
+### Backup
+- **Backup NC Navigator** saves everything of this world in **one file**: places with texts and GM notes, categories, districts with colours and security levels, transit lines, journal and battlemap links, map image, street map, own icons and pictures of the places, and the world settings (map width, times of the trains, blink delay).
+- **Load Backup** **replaces everything** in the world with the file. It shows first what the file contains, offers to back up the present state and asks twice. In a new world the button is also on the setup screen.
+- Images are only uploaded when they are not in Foundry yet. They go to `Data/nc-navigator/`.
+- Not included: marks and markers of the players, and the settings everybody has on their own screen, such as the icon size.
+
+### Single files
 
 | Button | What it does |
 |---|---|
@@ -83,7 +91,7 @@ Journal and battlemap links only work in the world they come from; links that do
 ## Edit and create
 - **Places:** open the card → **Edit**: name, description, GM notes, categories. The eraser next to a field deletes its text – a place may have no name and no description.
 - **Icon of a place:** *Icon from category* takes the icon of its first category and follows it, or choose one from the list. **Own icon** shows an image of yours instead; with **Use the colour above for the own icon** it takes the colour of the place (made for icons in one colour, such as SVG files).
-- **Picture:** shown on the card of the place, a click enlarges it. A POI file only contains the paths of icons and pictures, so pass the image files on as well.
+- **Picture:** shown on the card of the place, a click enlarges it. A POI file only contains the paths of icons and pictures, so pass the image files on as well – or use a backup, which contains them.
 - **Colours:** next to every colour is its hex code, to type or to copy.
 - **New place:** button **New place** (toolbar or overview), then click on the map, or right-click the map.
 - **Categories:** open one in the overview → **Edit** (name, icon) or **Delete** (its places stay). **New category** is in the overview.
@@ -95,7 +103,7 @@ The district zones on the map react as soon as map image and street map are load
 - **One place:** open its card → **Delete**. Works for every place, also for the numbered ones from a POI file.
 - **All places:** Module Settings → **Delete all POIs** – on request names and texts of the districts as well; the zones, map and categories stay.
 
-Both ask first. Deleted places only come back from a saved POI file.
+Both ask first. Deleted places only come back from a backup or a saved POI file.
 
 ## Settings
 The settings are grouped in five sections that open and close; each user's open sections are remembered, and the search opens the sections with hits.
@@ -104,7 +112,6 @@ The settings are grouped in five sections that open and close; each user's open 
 |---|---|---|
 | **Map** | **Map image** | Your map. Everybody sees the image chosen here. |
 | | **Street map** | Needed for the routes and to make the map active, see below. |
-| | **Transit lines** | Button: loads NCART or other lines from an SVG file, the same as *Load Transit Lines* in the map menu. |
 | | **Map width (km)** | The scale, for distances and travel times (default 10 km). |
 | **Display** | **Reset keeps Districts and NCART** | Reset and Reset All leave the two buttons as they are. For every user. |
 | | **District zone strength** | How strongly the district zones are filled, for every user on their own screen (0–200 %, 0 = only outlines). |
@@ -117,10 +124,11 @@ The settings are grouped in five sections that open and close; each user's open 
 | | **Transit line hit area** | How close the mouse has to be before a line appears or can be clicked: 1 only the middle, 2 the coloured part, 3 the whole line with its outline and one pixel more. |
 | **Travel times** | **Train speed, Train stop, Change of trains** | For the travel times by train, see below. |
 | | **Times per line** | Button: speed, stop and change for every single line. |
-| **Remove** | **Remove map** | Button: removes map image and street map from this world – places, districts and transit lines stay. |
+| **Files & Backup** | **Backup, POIs, Map, Street Map, Transit Lines** | Buttons to save and load, see *Save and load*. |
+| | **Remove map** | Button: removes map image and street map from this world – places, districts and transit lines stay. |
 | | **Delete POIs** | Button: deletes all places with their texts and links, on request names and texts of the districts as well – zones and map stay. |
 
-Both buttons ask first and offer to save before removing.
+The two remove buttons ask first and offer to save before removing. *Delete POIs* and *Load Backup* show a red warning and ask twice, the second time with a check mark.
 
 ### Street map
 The routes follow the street map. It is an image with the **same section and proportions** as your map, in three colours:

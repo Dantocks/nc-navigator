@@ -386,6 +386,7 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-files button { margin: 0; padding: 3px 4px; font-size: 12px; color: var(--n-text); background: var(--n-card); border: 1px solid var(--n-border); }
 .nca-files button:hover { background: var(--n-hover); box-shadow: none; }
 .nca-files i { color: var(--n-gold); }
+.nca-files.is-single { grid-template-columns: 1fr; }
 .nca.is-collapsed .nca-files { grid-template-columns: 1fr; }
 .nca.is-collapsed .nca-files button { display: flex; align-items: center; justify-content: center; gap: 0; width: 100%; height: 26px; min-height: 26px; padding: 0; font-size: 0; }   /* without text the height has to be given */
 .nca.is-collapsed .nca-files i { margin: 0; font-size: 14px; }
@@ -428,3 +429,19 @@ section[data-category="nc-navigator"]:has(> .nca-set-group) { gap: 8px; }
 .nca-colname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nca-colrow input[type=color] { flex: 0 0 48px; height: 24px; padding: 0; border: none; background: none; }
 .nca-colreset { flex: 0 0 26px; width: 26px; height: 24px; margin: 0; padding: 0; }
+.nca-set-pair .form-fields { display: flex; flex-wrap: wrap; gap: 6px; }
+.nca-set-pair .form-fields button { flex: 1 1 0; min-width: max-content; margin: 0; white-space: nowrap; }
+.nca-setup-backup { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--n-line); }
+.nca-setup-backup button { flex: none; width: auto; margin: 0; padding: 4px 12px; color: var(--n-text); background: var(--n-card); border: 1px solid var(--n-border); }
+.nca-setup-backup button:hover { background: var(--n-hover); box-shadow: none; }
+/* before a lot is deleted or replaced */
+.nca-warning { display: flex; gap: 10px; margin: 0 0 10px; padding: 10px 12px; color: #ffd0d3; background: #4a161b; border: 1px solid #7d2a31; border-left: 4px solid #ff4d57; }
+.nca-warning > i { flex: none; margin-top: 2px; font-size: 22px; color: #ff5a63; }
+.nca-warning b { display: block; font-size: 15px; color: #ff9299; }
+.nca-warning p { margin: 4px 0 0; color: inherit; }
+.nca-savefirst { margin: 8px 0 4px; font-size: 12px; opacity: .8; }
+.nca-saves { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.nca-saves button { flex: 1 1 0; min-width: max-content; margin: 0; white-space: nowrap; }
+.nca-danger-dialog :is([data-button=ok], [data-button=yes]) { color: #ffe3e4 !important; background: #7d1f27 !important; border-color: #ff4d57 !important; }
+.nca-danger-dialog [data-button=yes]:disabled { opacity: .4; cursor: not-allowed; pointer-events: none; }
+.nca-danger-dialog :is([data-button=ok], [data-button=yes]):hover { background: #a02731 !important; }

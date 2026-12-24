@@ -3,12 +3,12 @@
 // travel times and "Show to Players". Opens from the Token Controls. Ships without map image and locations.
 import {CATEGORIES as DEFAULT_CATEGORIES} from "./data.js";
 import {Dialog} from "./dialog.js";
-import {imagePath, cleanLevels, LEVELS, LEVEL_NAMES, cleanData, categoriesOf, savePois, loadPois, deletePoi, removePois, changeCategories, changeDistrict, changeLevel, changeDistrictColors, moduleColor, clearDistrict, districtsOf, saveMap, loadMap, saveStreetMap, loadStreetMap, removeMap} from "./files.js";
+import {imagePath, cleanLevels, LEVELS, LEVEL_NAMES, cleanData, categoriesOf, savePois, loadPois, deletePoi, removePois, changeCategories, changeDistrict, changeLevel, changeDistrictColors, moduleColor, clearDistrict, districtsOf, saveMap, loadMap, saveStreetMap, loadStreetMap, removeMap, saveBackup, loadBackup} from "./files.js";
 import {cleanTransit, loadTransit, saveTransit, changeLine, changeTimes, TIMES, lineColor, shapeColor} from "./transit.js";
 import {railRoute, clearRail, prepareLine} from "./rail.js";
 
 const MOD = "nc-navigator";
-const VERSION = "0.8.10";
+const VERSION = "0.8.11";
 // the map in map units: always 4000 wide, the height follows the proportions of the GM's image (see setMapSize)
 const IMG = {w: 4000, h: 3000};
 // numbered places, categories and the names of the districts come from a POI file or the GM (world setting "data")
@@ -779,6 +779,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       const key = ev.target.closest("[data-setup]")?.dataset.setup; if (!key || !isGM()) return;
       if (key === "loadMap") return loadMap();
       if (key === "loadStreetMap") return loadStreetMap();
+      if (key === "loadBackup") return loadBackup();
       new foundry.applications.apps.FilePicker.implementation({type: "image", current: game.settings.get(MOD, key), callback: path => game.settings.set(MOD, key, path)}).render(true);
     });
     root.querySelectorAll(".nca-tools [data-act]").forEach(b => b.addEventListener("click", () => this.tool(b.dataset.act)));
@@ -1177,7 +1178,8 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       box.innerHTML = `<div class="nca-setup-box"><i class="fas fa-map-location-dot"></i>${isGM() ? `<h3>Set up your map</h3>
         <p>${missing(mapImage) && missing(streetMask) ? "Two images are needed." : "One image is still missing."} The map and its districts become active when both are there.</p>
         ${step(1, "mapImage", "loadMap", "Map image", "The map of the free Night City Atlas DLC – the districts are made for it.")}
-        ${step(2, "streetMask", "loadStreetMap", "Street map", "Same section as the map: white = street, grey = land, black = water. Routes follow it.")}` : "<h3>The map is not ready yet</h3><p>The GM is still setting it up.</p>"}</div>`;
+        ${step(2, "streetMask", "loadStreetMap", "Street map", "Same section as the map: white = street, grey = land, black = water. Routes follow it.")}
+        <div class="nca-setup-backup"><span>Do you have a backup of the NC Navigator?</span><button type="button" data-setup="loadBackup" title="Everything in one file: map images, places, districts, transit lines and settings"><i class="fas fa-upload"></i> Load Backup</button></div>` : "<h3>The map is not ready yet</h3><p>The GM is still setting it up.</p>"}</div>`;
     }
     this.setZones(mapImage === "ok" && streetMask === "ok");
   }
@@ -1836,19 +1838,12 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       <div class="nca-list">${Object.entries(CATEGORIES).map(([c, v]) => `<button type="button" class="nca-row" data-cat="${c}" title="${esc(v.label)}">
         <span class="nca-cicon">${catIcon(c)}</span><span class="nca-name">${esc(v.label)}</span><span class="nca-count">${ccount(c)}</span></button>`).join("")}</div>
       ${mine.length ? `<div class="nca-h">Places</div><div class="nca-list">${mine.map(x => this.rowHTML(x)).join("")}</div>`
-        : places.length ? "" : `<p class="nca-help">No places yet.${gm ? " Right-click the map → <b>Add a place here</b>, or load a file with <b>Load POIs</b>." : ""}</p>`}
+        : places.length ? "" : `<p class="nca-help">No places yet.${gm ? " Right-click the map → <b>Add a place here</b>, or load a file under <b>Files &amp; Backup</b>." : ""}</p>`}
       ${gm ? `<div class="nca-h">New</div><div class="nca-files">
         <button type="button" data-new="place" title="New place: click on the map"><i class="fas fa-plus"></i> New place</button>
         <button type="button" data-new="cat" title="New category"><i class="fas fa-plus"></i> New category</button></div>
-      <div class="nca-h">Files</div><div class="nca-files">
-        <button type="button" data-file="savePois" title="Save all POIs in one file: places with your texts, districts, journal and battlemap links"><i class="fas fa-download"></i> Save POIs</button>
-        <button type="button" data-file="loadPois" title="Load places and districts from a file – add them or replace what is there"><i class="fas fa-upload"></i> Load POIs</button>
-        <button type="button" data-file="saveMap" title="Save the map image as an image file"><i class="fas fa-download"></i> Save Map</button>
-        <button type="button" data-file="loadMap" title="Load a map image from your computer"><i class="fas fa-upload"></i> Load Map</button>
-        <button type="button" data-file="saveStreetMap" title="Save the street map as an image file"><i class="fas fa-download"></i> Save Street Map</button>
-        <button type="button" data-file="loadStreetMap" title="Load a street map for the routes from your computer"><i class="fas fa-upload"></i> Load Street Map</button>
-        <button type="button" data-file="saveTransit" title="Save the transit lines as an SVG file"><i class="fas fa-download"></i> Save Transit Lines</button>
-        <button type="button" data-file="loadTransit" title="Load transit lines (NCART) from an SVG file: every layer is a line, circles become stations"><i class="fas fa-upload"></i> Load Transit Lines</button></div>` : ""}
+      <div class="nca-h">Files</div><div class="nca-files is-single">
+        <button type="button" data-files title="Save and load POIs, map, street map and transit lines, or everything in one backup (module settings)"><i class="fas fa-box-archive"></i> Files &amp; Backup</button></div>` : ""}
       <p class="nca-help"><i class="fas fa-computer-mouse"></i> Drag to move, wheel to zoom. <b>Click</b> a place to open it and mark it for everybody (a click on a marked place removes the mark – whoever set it)${hasDistricts() ? "; districts work the same way" : ""}. <b>Middle mouse</b>: ping for everybody, <b>Shift + middle</b>: also centre everybody's map there. <b>Right-click</b>: menu (open without marking, route, position${gm ? ", new place" : ""}).</p>`;
   }
   rowHTML(x, {showDistrict = false} = {}) {
@@ -1978,7 +1973,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   }
   panelClick(ev) {
     const t = ev.target.closest("button"); if (!t) return;
-    if (t.dataset.file) return {savePois, loadPois, saveMap, loadMap, saveStreetMap, loadStreetMap, saveTransit, loadTransit: () => loadTransit(null, mapRatio(), districtAt)}[t.dataset.file]?.();
+    if ("files" in t.dataset) return openSettings("files");
     const eye = ev.target.closest("[data-teye]")?.dataset.teye ?? t.dataset.tshow;
     if (eye) return this.toggleLine(eye);
     if (t.dataset.light) return this.setLight(t.dataset.light, t.dataset.id, !!t.dataset.on);
@@ -2235,10 +2230,13 @@ function openMap(data = null) {
   return app;
 }
 /** GM: the module settings, opened on this module */
-async function openSettings() {
+/** section: opens this section of the settings and shows it */
+async function openSettings(section = "") {
   const sheet = game.settings.sheet;
   await sheet.render({force: true});
   try { sheet.changeTab(MOD, "categories"); } catch { /* the settings are open, just on another tab */ }
+  const box = section && sheet.element?.querySelector(`.nca-set-group[data-group="${section}"]`);
+  if (box) { box.open = true; box.scrollIntoView({block: "nearest"}); }
 }
 function refreshMap() {
   const app = NavigatorMap.instance;
@@ -2313,12 +2311,14 @@ function editLineTimes() {
  *  The finished rows move into <details> of the same form, so saving works as before. Foundry's search looks at every
  *  ".form-group": the section's title goes along in a hidden [data-searchable], and sections with hits open while searching. */
 const SETTING_GROUPS = [
-  {id: "map", title: "Map", icon: "fa-map", about: "Map image, street map, transit lines, scale", keys: ["mapImage", "streetMask", "loadTransit", "mapWidthKm"]},
+  {id: "map", title: "Map", icon: "fa-map", about: "Map image, street map, scale", keys: ["mapImage", "streetMask", "mapWidthKm"]},
   {id: "display", title: "Display", icon: "fa-palette", about: "Reset, zones, icons, colours", keys: ["keepShown", "zoneStrength", "hoverStrength", "iconSize", "districtColors", "blinkDelay"]},
   {id: "lines", title: "Transit lines (NCART)", icon: "fa-train-subway", about: "Opacity, width, hit area", keys: ["lineOpacity", "lineWidth", "lineHit"]},
   {id: "trains", title: "Travel times", icon: "fa-clock", about: "Trains: speed, stops, changes", keys: ["railKmh", "railStop", "railChange", "lineTimes"]},
-  {id: "remove", title: "Remove", icon: "fa-trash", about: "Remove the map or all POIs", keys: ["removeMap", "removePois"]},
+  {id: "files", title: "Files & Backup", icon: "fa-box-archive", about: "Save, load, back up, remove", keys: ["saveBackup", "savePois", "saveMap", "saveStreetMap", "saveTransit", "removeMap", "removePois"]},
 ];
+/** two buttons in one row: the button of the second menu moves next to the first one */
+const SETTING_PAIRS = {saveBackup: "loadBackup", savePois: "loadPois", saveMap: "loadMap", saveStreetMap: "loadStreetMap", saveTransit: "loadTransit"};
 function arrangeSettings(root) {
   const section = root?.querySelector?.(`section[data-category="${MOD}"]`) ?? root;
   if (!section || section.querySelector(".nca-set-group")) return;
@@ -2328,6 +2328,10 @@ function arrangeSettings(root) {
     if (row && !rows.has(key)) rows.set(key, row);
   }
   if (!rows.size) return;
+  for (const [a, b] of Object.entries(SETTING_PAIRS)) {
+    const one = rows.get(a)?.querySelector("button[data-key]"), two = rows.get(b)?.querySelector("button[data-key]"); if (!one || !two) continue;
+    one.after(two); rows.get(a).classList.add("nca-set-pair"); rows.get(b).remove(); rows.delete(b);
+  }
   let opened; try { opened = new Set(game.settings.get(MOD, "settingsOpen")); } catch { opened = new Set(); }
   const query = () => !!root.querySelector?.("input[type=search]")?.value.trim();
   const left = new Set(rows.keys()), groups = [];
@@ -2345,7 +2349,7 @@ function arrangeSettings(root) {
     for (const k of own) {
       left.delete(k);
       const row = rows.get(k), find = document.createElement("span");
-      find.dataset.searchable = ""; find.hidden = true; find.textContent = `${g.title} ${row.querySelector(":scope > label")?.textContent.trim() ?? ""}`;
+      find.dataset.searchable = ""; find.hidden = true; find.textContent = `${g.title} ${row.querySelector(":scope > label")?.textContent.trim() ?? ""} ${[...row.querySelectorAll("button[data-key]")].map(b => b.textContent.trim()).join(" ")}`;
       row.append(find); box.append(row);
     }
     groups.push({box, id: g.id, rows: own.map(k => rows.get(k))});
@@ -2368,6 +2372,15 @@ function arrangeSettings(root) {
 Hooks.on("renderSettingsConfig", (_app, html) => {
   try { arrangeSettings(html instanceof HTMLElement ? html : html?.[0]); } catch (err) { console.error("NC Navigator | settings", err); }
 });
+/** the settings are open while a file is loaded: their fields take the new values, otherwise "Save Changes" would bring the old ones back */
+function followSetting(doc) {
+  const key = String(doc?.key ?? ""); if (!key.startsWith(`${MOD}.`)) return;
+  const field = game.settings.sheet?.element?.querySelector?.(`[name="${key}"]`); if (!field) return;
+  const v = game.settings.get(MOD, key.slice(MOD.length + 1));
+  if (field.type === "checkbox") field.checked = v; else field.value = v;
+}
+Hooks.on("createSetting", followSetting);
+Hooks.on("updateSetting", followSetting);
 /** a description: line breaks stay; lines "Label: text" at its end (from the second line on) become rows as on the district card */
 function descHTML(text, empty = "") {
   const lines = String(text ?? "").trim().split(/\r?\n/), facts = [];
@@ -2464,16 +2477,21 @@ Hooks.once("init", () => {
   rail("railChange", "Change of trains (min)", "Time to change to another line.", 4, {min: 0, max: 30, step: 1});
   // buttons in the module settings: the "window" of such a menu only starts the action (which asks first)
   const menu = run => class extends foundry.appv1.api.FormApplication { render() { run(); return this; } async _updateObject() {} };
-  game.settings.registerMenu(MOD, "loadTransit", {name: "Transit lines", label: "Load SVG", icon: "fas fa-train-subway", restricted: true, type: menu(() => loadTransit(null, mapRatio(), districtAt)),
-    hint: "NCART and other lines from an SVG file: every layer is a line, circles become stations. Names and texts stay with the same layer name."});
   game.settings.registerMenu(MOD, "districtColors", {name: "District colours", label: "Edit colours", icon: "fas fa-palette", restricted: true, type: menu(editDistrictColors),
     hint: "The colours of all districts in one list."});
   game.settings.registerMenu(MOD, "lineTimes", {name: "Times per line", label: "Edit times", icon: "fas fa-clock", restricted: true, type: menu(editLineTimes),
     hint: "Speed, stop and change of trains for every line. Empty fields follow the three settings above."});
+  const fileMenu = (key, name, label, hint, run) => game.settings.registerMenu(MOD, key, {name, label, hint, icon: `fas fa-${key.startsWith("save") ? "download" : "upload"}`, restricted: true, type: menu(run)});
+  const both = (key, name, label, hint, save, load) => { fileMenu(`save${key}`, name, label ?? `Save ${name}`, hint, save); fileMenu(`load${key}`, `Load ${name}`, `Load ${name}`, hint, load); };   // one row, see SETTING_PAIRS
+  both("Backup", "Backup", "Backup NC Navigator", "Everything of this world in one file: places, districts, transit lines, map image, street map, own icons and pictures, world settings. Loading replaces everything; asks twice, can back up first. Marks and markers of the players are not included.", saveBackup, () => loadBackup());
+  both("Pois", "POIs", null, "Places and districts with your texts, transit lines, journal and battlemap links – without the images. Loading can add to what you have or replace it.", savePois, () => loadPois());
+  both("Map", "Map", null, "The map image as an image file.", saveMap, () => loadMap());
+  both("StreetMap", "Street Map", null, "The street map for the routes as an image file.", saveStreetMap, () => loadStreetMap());
+  both("Transit", "Transit Lines", null, "NCART and other lines as an SVG file: every layer is a line, circles become stations. Names and texts stay with the same layer name.", saveTransit, () => loadTransit(null, mapRatio(), districtAt));
   game.settings.registerMenu(MOD, "removeMap", {name: "Remove current map", label: "Remove map", icon: "fas fa-trash", restricted: true, type: menu(removeMap),
     hint: "Map image and street map leave this world; places, districts and lines stay. Asks first, can save first."});
   game.settings.registerMenu(MOD, "removePois", {name: "Delete all POIs", label: "Delete POIs", icon: "fas fa-trash", restricted: true, type: menu(removePois),
-    hint: "All places with texts and links, on request the district texts too; zones, map and lines stay. Asks first, can save first."});
+    hint: "All places with texts and links, on request the district texts too; zones, map and lines stay. Asks twice, can save first."});
   game.keybindings.register(MOD, "open", {name: "Open NC Navigator", editable: [], onDown: () => { openMap(); return true; }});
 });
 Hooks.once("ready", () => {
@@ -2488,7 +2506,7 @@ Hooks.once("ready", () => {
     if (data?.action === "blink" && data.uid) NavigatorMap.instance?.setBlink(data.uid, data.key ?? null);   // only if the map is open
     if (data?.action === "ping" && Number.isFinite(data.x) && Number.isFinite(data.y)) { const app = NavigatorMap.instance; if (app?.el && app.view) app.ping(data); }
   });
-  globalThis.NCNavigator = {open: openMap, version: VERSION, savePois, loadPois, removePois, saveMap, loadMap, saveStreetMap, loadStreetMap, removeMap,
+  globalThis.NCNavigator = {open: openMap, version: VERSION, savePois, loadPois, removePois, saveMap, loadMap, saveStreetMap, loadStreetMap, removeMap, saveBackup, loadBackup,
     saveTransit, loadTransit: file => loadTransit(file ?? null, mapRatio(), districtAt)};
 });
 Hooks.on("updateUser", (_user, change) => { if (foundry.utils.hasProperty(change, `flags.${MOD}`) || foundry.utils.hasProperty(change, `flags.-=${MOD}`)) refreshMarks(); });

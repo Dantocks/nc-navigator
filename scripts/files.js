@@ -1,4 +1,4 @@
-// NC Navigator – Save / Load POIs (places, districts and transit lines, one .json file), Save / Load Map and Street Map (image files).
+// NC Navigator – Save / Load POIs (places, districts and transit lines, one .json file), Save / Load Map and Street Map (image files), Backup (everything in one .json file).
 // Loaded files may come from other people: everything is checked and cleaned before it is stored.
 import {CATEGORIES as DEFAULT_CATEGORIES, DISTRICTS as DEFAULT_DISTRICTS, DISTRICT_PATHS as DEFAULT_PATHS} from "./data.js";
 import {Dialog} from "./dialog.js";
@@ -6,7 +6,7 @@ import {cleanTransit, mergeTransit} from "./transit.js";
 
 const MOD = "nc-navigator";
 const DIR = "nc-navigator";                 // folder in Foundry's Data for loaded map images – survives module updates
-const POIS = `${MOD}.pois`, MAP = `${MOD}.map`, FORMAT = 1;
+const POIS = `${MOD}.pois`, MAP = `${MOD}.map`, BACKUP = `${MOD}.backup`, FORMAT = 1;
 const IMAGE_TYPES = {webp: "image/webp", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", avif: "image/avif", gif: "image/gif", svg: "image/svg+xml"};
 const picker = () => foundry.applications.apps.FilePicker.implementation;
 const download = (data, name) => foundry.utils.saveDataToFile(JSON.stringify(data), "application/json", name);
@@ -94,7 +94,7 @@ export const choose = (accept = ".json,application/json") => new Promise(resolve
 async function read(file, type) {
   let d = null; try { d = JSON.parse(await file.text()); } catch { /* handled below */ }
   if (d?.type !== type) {
-    const other = {[POIS]: "a POI file – use Load POIs", [MAP]: "a map file – use Load Map"}[d?.type];
+    const other = {[POIS]: "a POI file – use Load POIs", [MAP]: "a map file – use Load Map", [BACKUP]: "a backup – use Load Backup"}[d?.type];
     say(`"${file.name}" is ${other ?? "not a file saved by this module"}.`, "error"); return null;
   }
   if (d.format > FORMAT) { say("this file was saved by a newer version of the module – please update.", "error"); return null; }
@@ -104,6 +104,31 @@ async function read(file, type) {
 export const ask = (title, content, buttons, form = null) => new Promise(resolve => new Dialog({title, content, default: Object.keys(buttons).at(-1), close: () => resolve(null),
   buttons: Object.fromEntries(Object.entries(buttons).map(([k, [icon, label]]) => [k, {icon: `<i class="fas ${icon}"></i>`, label, callback: html => { if (form) Object.assign(form, {checked: !!(html[0] ?? html).querySelector("input[type=checkbox]")?.checked}); resolve(k); }}]))}).render(true));
 
+const warning = (head, text) => `<div class="nca-warning"><i class="fas fa-triangle-exclamation"></i><div><b>${head}</b><p>${text}</p></div></div>`;
+const SAVES = {backup: ["fa-box-archive", "Backup NC Navigator", () => saveBackup()], pois: ["fa-download", "Save POIs", () => savePois()]};
+/** before a lot is lost: a red warning with buttons to save (it stays open), then a second question with a check mark. true only after both; Enter always cancels.
+ *  head, text: the warning, more: further HTML, saves: keys of SAVES, go: the button of the first one, sure: the second question, yes: its button; checked: the checkbox in "more" */
+async function danger({title, head, text, more = "", saves, go, sure, yes, form = {}}) {
+  const options = {classes: ["dialog", "nca-danger-dialog"], width: 440};
+  const cancel = resolve => ({icon: '<i class="fas fa-times"></i>', label: "Cancel", callback: () => resolve(false)});
+  const first = await new Promise(resolve => new Dialog({title, default: "cancel", close: () => resolve(false),
+    content: `${warning(head, text)}${more}<p class="nca-savefirst">Save first (this window stays open):</p><div class="nca-saves">${saves.map(k => `<button type="button" data-save="${k}"><i class="fas ${SAVES[k][0]}"></i> <span>${SAVES[k][1]}</span></button>`).join("")}</div>`,
+    render: html => (html[0] ?? html).querySelectorAll("[data-save]").forEach(b => b.addEventListener("click", async ev => {
+      ev.preventDefault(); if (b.disabled) return;
+      b.disabled = true;   // whether the file really was saved is not known here: the browser does not tell
+      try { await SAVES[b.dataset.save][2](); } finally { b.disabled = false; }
+    })),
+    buttons: {ok: {icon: '<i class="fas fa-triangle-exclamation"></i>', label: go, callback: html => { form.checked = !!(html[0] ?? html).querySelector("input[type=checkbox]")?.checked; resolve(true); }}, cancel: cancel(resolve)}}, options).render(true));
+  if (!first) return false;
+  return new Promise(resolve => new Dialog({title: "Are you sure?", default: "cancel", close: () => resolve(false),
+    content: `${warning(sure, "This cannot be undone!")}<p><label class="nca-check"><input type="checkbox" name="understood"> Yes, I understand</label></p>`,
+    render: html => {   // the red button only works with the check mark
+      const root = html[0] ?? html, box = root.querySelector("[name=understood]"), button = (root.closest(".nca-danger-dialog") ?? root).querySelector("[data-button=yes]"), follow = () => { button.disabled = !box.checked; };
+      box.addEventListener("change", follow); follow();
+    },
+    buttons: {yes: {icon: '<i class="fas fa-triangle-exclamation"></i>', label: yes, callback: () => resolve(true)}, cancel: cancel(resolve)}}, options).render(true));
+}
+
 // ------------------------------------------------------------------ POIs
 export function savePois() {
   if (!game.user.isGM) return false;
@@ -111,7 +136,7 @@ export function savePois() {
   const n = own.length + places.length, nd = Object.keys(districts).length;
   if (!n && !nl && !textCount(districts)) { say("there are no POIs to save yet.", "warn"); return false; }
   download({type: POIS, format: FORMAT, widthKm: get("mapWidthKm"), places, categories, noCategories, ownPlaces: own, edits: c.edits ?? {}, districts, districtPaths, ...(nl ? {transit} : {}), ...(hasLevels(cleanLevels(get("travel"))) ? {travel: cleanLevels(get("travel"))} : {}), journals: get("journals") ?? {}, scenes: get("scenes") ?? {}}, `nc-navigator_POIs_${stamp()}.json`);
-  say(`${n} places, ${nd} districts${nl ? ` and ${nl} transit lines` : ""} saved.`);
+  say(`POI file created: ${n} places, ${nd} districts${nl ? ` and ${nl} transit lines` : ""}.`);
   return true;
 }
 export async function loadPois(file = null) {
@@ -209,12 +234,10 @@ export async function removePois() {
   let d = cleanData(get("data"));
   const n = d.places.length + (get("custom")?.places?.length ?? 0), nd = textCount(d.districts), form = {checked: false};
   if (!n && !nd) return say("there are no POIs to delete.", "warn");
-  const how = await ask("Delete all POIs", `<p>Delete all <b>${n} places</b> with their texts, GM notes and links from this world? Map and categories stay.</p>
-    ${nd ? `<p><label class="nca-check"><input type="checkbox"> Also delete names, texts and links of the ${nd} districts (the zones stay)</label></p>` : ""}
-    <p>This cannot be undone – only a saved POI file brings them back.</p>`,
-    {save: ["fa-download", "Save, then delete"], remove: ["fa-trash", "Delete"], cancel: ["fa-times", "Cancel"]}, form);
-  if (how !== "save" && how !== "remove") return;
-  if (how === "save" && !savePois()) return;   // not saved – nothing is deleted
+  const what = n ? `all ${n} places` : `the texts of ${nd} districts`;
+  if (!await danger({title: "Delete all POIs", form, saves: ["backup", "pois"], head: `You are about to delete ${what}`, text: "This cannot be undone!<br>Only a saved POI file or Backup brings them back.",
+    more: `<p>${n ? "The places go with their texts, GM notes and links. " : ""}Map, zones, categories and transit lines stay.</p>${nd ? `<p><label class="nca-check"><input type="checkbox"${n ? "" : " checked"}> Also delete names, texts and links of the ${nd} districts</label></p>` : ""}`,
+    go: "Yes, DELETE", sure: `Really delete ${what}?`, yes: "Yes, delete"})) return;
   d = cleanData(get("data"));
   const all = form.checked;
   for (const k of ["journals", "scenes"]) await set(k, {...linksOf(get(k), "line"), ...(all ? {} : linksOf(get(k), "district"))});
@@ -320,4 +343,90 @@ async function loadMapFile(file) {
     await set("mapImage", imagePath);
     say(`map loaded${zones ? ` with ${n} districts` : ""}${maskPath ? " – routes follow the streets" : " – the street map is still missing"}.`);
   } catch (e) { console.error(MOD, e); say(`the map could not be loaded: ${e.message}`, "error"); }
+}
+
+// ------------------------------------------------------------------ backup: everything of this world in one file
+const LIMITS = {mapWidthKm: [2, 60], railKmh: [10, 400], railStop: [0, 10], railChange: [0, 30], blinkDelay: [0, 2]};   // the numbers among the world settings
+const STATE = ["transit", "custom", "journals", "scenes", "travel", "data", ...Object.keys(LIMITS), "streetMask", "mapImage"];   // in this order: the map comes last
+const base64 = blob => new Promise((resolve, reject) => {
+  const r = new FileReader(); r.onload = () => resolve(String(r.result).split(",")[1] ?? ""); r.onerror = () => reject(r.error); r.readAsDataURL(blob);
+});
+/** an image of Foundry for the backup: {path, ext, data}; only {path} when it cannot be read (deleted, or on another web site) */
+async function pack(path) {
+  try {
+    const res = await fetch(path); if (!res.ok) throw new Error(res.status);
+    const blob = await res.blob(), e = IMAGE_TYPES[ext(path)] ? ext(path) : Object.keys(IMAGE_TYPES).find(k => IMAGE_TYPES[k] === blob.type);
+    if (!e || !blob.size || blob.type.startsWith("text/")) throw new Error("not an image");
+    return {path, ext: e, data: await base64(blob)};
+  } catch (e) { console.warn(MOD, path, e); return {path}; }
+}
+/** the images of the places: own icons and pictures */
+const placeImages = c => [...new Set([...(c.places ?? []), ...Object.values(c.edits ?? {})].flatMap(x => [x.img, x.pic]).filter(Boolean))];
+/** is there anything a backup could keep, or loading one could overwrite? */
+const inUse = () => {
+  const d = cleanData(get("data")), c = get("custom") ?? {};
+  return !!(d.places.length || c.places?.length || Object.keys(d.districts).length || cleanTransit(get("transit")).lines.length || hasLevels(cleanLevels(get("travel"))) || Object.values(IMAGES).some(current));
+};
+export async function saveBackup() {
+  if (!game.user.isGM) return false;
+  if (!inUse()) { say("there is nothing to back up yet.", "warn"); return false; }
+  try {
+    say("creating the backup …");
+    const data = cleanData(get("data")), custom = {places: get("custom")?.places ?? [], edits: get("custom")?.edits ?? {}}, images = {}, files = [];
+    for (const [k, t] of Object.entries(IMAGES)) if (current(t)) images[k] = await pack(current(t));
+    for (const path of placeImages(custom)) files.push(await pack(path));
+    const text = JSON.stringify({type: BACKUP, format: FORMAT, date: stamp(), data, custom, transit: cleanTransit(get("transit")), travel: cleanLevels(get("travel")), journals: get("journals") ?? {}, scenes: get("scenes") ?? {},
+      settings: Object.fromEntries(Object.keys(LIMITS).map(k => [k, get(k)])), images, files});
+    foundry.utils.saveDataToFile(text, "application/json", `nc-navigator_Backup_${stamp()}.json`);
+    say(`backup file created (${(text.length / 1e6).toFixed(1)} MB). It contains your map images and all texts with GM notes – only share what you may.`);
+    const lost = [...Object.values(images), ...files].filter(x => !x.data).map(x => x.path);
+    if (lost.length) say(`${lost.length} image${lost.length === 1 ? "" : "s"} could not be read, so the backup only contains the path: ${lost.slice(0, 3).join(", ")}${lost.length > 3 ? " …" : ""}`, "warn");
+    return true;
+  } catch (e) { console.error(MOD, e); say(`the backup could not be saved: ${e.message}`, "error"); return false; }
+}
+/** an image of a backup → its path in this world: the old one when the same image is still there, otherwise it is uploaded */
+async function unpackTo(x, kind) {
+  const path = imagePath(x?.path);
+  if (!x?.data) return path;
+  const file = unpack(x, kind); if (!file || !await isImage(file)) throw new Error(`the image ${path || kind} in the file is damaged`);
+  if (path) try {
+    const res = await fetch(path, {cache: "no-cache"});
+    if (res.ok) { const a = new Uint8Array(await res.arrayBuffer()), b = new Uint8Array(await file.arrayBuffer()); if (a.length === b.length && a.every((v, i) => v === b[i])) return path; }
+  } catch { /* not there */ }
+  return upload(file);
+}
+/** load a backup: everything in this world is replaced. All images are stored first, so a problem with them changes nothing. */
+export async function loadBackup(file = null) {
+  if (!game.user.isGM) return;
+  file ??= await choose(); if (!file) return;
+  const d = await read(file, BACKUP); if (!d) return;
+  if (!isObj(d.data) || !isObj(d.custom)) return say(`"${file.name}" is damaged.`, "error");
+  const data = cleanData(d.data), custom = {places: cleanOwn(d.custom.places), edits: cleanEdits(d.custom.edits)}, transit = cleanTransit(d.transit), journals = cleanLinks(d.journals), scenes = cleanLinks(d.scenes);
+  const files = list(d.files, x => imagePath(x.path) ? x : null), nl = transit.lines.length, np = data.places.length + custom.places.length, nd = textCount(data.districts), used = inUse();
+  const has = k => d.images?.[k]?.data || d.images?.[k]?.path, date = /^\d{4}-\d\d-\d\d$/.test(d.date) ? d.date : "";
+  const content = `<p>${date ? `Backup of <b>${date}</b>: ` : "This backup contains "}<b>${np} places</b>, <b>${nd} districts</b> with texts, <b>${nl} transit lines</b>, ${has("map") ? "map image" : "<b>no</b> map image"}, ${has("street") ? "street map" : "<b>no</b> street map"} and the settings of the world.</p>`;
+  if (!used) { if (await ask("Load Backup", content, {load: ["fa-upload", "Load"], cancel: ["fa-times", "Cancel"]}) !== "load") return; }
+  else if (!await danger({title: "Load Backup", saves: ["backup"], more: content, head: "You are about to replace everything on your NC Navigator Map", text: "This cannot be undone!<br>Only a Backup brings the present state back.",
+    go: "Yes, REPLACE", sure: "Really replace everything on your NC Navigator Map?", yes: "Yes, replace"})) return;
+  let old = null;
+  try {
+    say("loading the backup …");
+    const maps = {}, moved = new Map();
+    for (const [k, t] of Object.entries(IMAGES)) maps[t.key] = await unpackTo(d.images?.[k], t.kind);
+    for (const x of files) moved.set(imagePath(x.path), await unpackTo(x, "place"));
+    const to = x => ({...x, ...(x.img ? {img: moved.get(x.img) ?? x.img} : {}), ...(x.pic ? {pic: moved.get(x.pic) ?? x.pic} : {})});
+    const fresh = {data, transit, travel: cleanLevels(d.travel), journals: journals.out, scenes: scenes.out, ...maps,
+      custom: {places: custom.places.map(to), edits: Object.fromEntries(Object.entries(custom.edits).map(([k, x]) => [k, to(x)]))}};
+    for (const [k, [lo, hi]] of Object.entries(LIMITS)) { const v = d.settings?.[k]; if (typeof v === "number" && v >= lo && v <= hi) fresh[k] = v; }
+    old = Object.fromEntries(STATE.map(k => [k, foundry.utils.deepClone(get(k))]));
+    for (const k of STATE) if (k in fresh) await set(k, fresh[k]);
+    say(`backup loaded: ${np} places, ${nd} districts with texts, ${nl} transit lines.`);
+    const lost = journals.lost + scenes.lost;
+    if (lost) say(`${lost} journal / battlemap links were left out – they do not exist in this world.`, "warn");
+  } catch (e) {
+    console.error(MOD, e);
+    let back = true;
+    if (old) for (const k of STATE) try { await set(k, old[k]); } catch { back = false; }
+    say(`the backup could not be loaded: ${e.message}. ${back ? "Nothing was changed." : "The previous state could not be restored completely."}`, "error");
+  }
 }
