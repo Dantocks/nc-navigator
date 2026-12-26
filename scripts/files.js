@@ -44,7 +44,7 @@ const num = (v, lo, hi, def) => typeof v === "number" && Number.isFinite(v) ? Ma
 /** the world setting "data": numbered places, categories, districts and their areas – all from a POI file */
 export function cleanData(d) {
   const districts = entries(d?.districts, x => !isObj(x) ? null : {
-    name: str(x.name), desc: str(x.desc), manager: str(x.manager), security: str(x.security), gangs: str(x.gangs), danger: str(x.danger),
+    name: str(x.name), desc: str(x.desc), manager: str(x.manager), security: str(x.security), gangs: str(x.gangs), danger: str(x.danger), pic: imagePath(x.pic),
     color: COLOR.test(x.color) ? x.color : "#c4a062", label: [pos(x.label?.[0]) ?? 0.5, pos(x.label?.[1]) ?? 0.5]});
   return {
     places: list(d?.places, x => !KEY.test(str(x.code)) || pos(x.x) === null || pos(x.y) === null ? null
@@ -66,7 +66,7 @@ export function cleanLevels(v) {
 const hasLevels = t => Object.keys(t.levels).length > 0;
 export const categoriesOf = data => Object.keys(data.categories).length || data.noCategories ? data.categories : DEFAULT_CATEGORIES;
 
-const TEXTS = ["name", "desc", "manager", "security", "gangs", "danger"];
+const TEXTS = ["name", "desc", "manager", "security", "gangs", "danger", "pic"];   // pic: the picture on the card, it goes and comes with the texts
 const NO_TEXTS = Object.fromEntries(TEXTS.map(t => [t, ""]));
 /** all districts: the zones of the module (letter and colour only), with what the GM wrote or loaded on top */
 /** a district without a zone, outside of the city: it keeps its name when the texts are deleted */
@@ -249,7 +249,7 @@ export async function changeDistrictColors(colors) {
 }
 /** the colour a district zone has in the module itself, "" for districts that came with a POI file */
 export const moduleColor = k => DEFAULT_DISTRICTS[k]?.color ?? "";
-/** delete name and texts of a district; zone, letter, colour and links stay */
+/** delete name, texts and picture of a district; zone, letter, colour and links stay */
 export const clearDistrict = k => changeDistrict(k, NO_TEXTS);
 /** Module Settings → Delete all POIs: every place with its links goes, on request the names and texts of the districts as well; their zones, map and categories stay */
 export async function removePois() {
@@ -259,7 +259,7 @@ export async function removePois() {
   if (!n && !nd) return say("there are no POIs to delete.", "warn");
   const what = n ? `all ${n} places` : `the texts of ${nd} districts`;
   if (!await danger({title: "Delete all POIs", form, saves: ["backup", "pois"], head: `You are about to delete ${what}`, text: "This cannot be undone!<br>Only a saved POI file or Backup brings them back.",
-    more: `<p>${n ? "The places go with their texts, GM notes and links. " : ""}Map, zones, categories and transit lines stay.</p>${nd ? `<p><label class="nca-check"><input type="checkbox"${n ? "" : " checked"}> Also delete names, texts and links of the ${nd} districts</label></p>` : ""}`,
+    more: `<p>${n ? "The places go with their texts, GM notes and links. " : ""}Map, zones, categories and transit lines stay.</p>${nd ? `<p><label class="nca-check"><input type="checkbox"${n ? "" : " checked"}> Also delete names, texts, pictures and links of the ${nd} districts</label></p>` : ""}`,
     go: "Yes, DELETE", sure: `Really delete ${what}?`, yes: "Yes, delete"})) return;
   d = cleanData(get("data"));
   const all = form.checked;
@@ -384,8 +384,8 @@ async function pack(path) {
     return {path, ext: e, data: await base64(blob)};
   } catch (e) { console.warn(MOD, path, e); return {path}; }
 }
-/** the images of the places: own icons and pictures */
-const placeImages = c => [...new Set([...(c.places ?? []), ...Object.values(c.edits ?? {})].flatMap(x => [x.img, x.pic]).filter(Boolean))];
+/** the images of places and districts: own icons and pictures */
+const ownImages = (c, d) => [...new Set([...(c.places ?? []), ...Object.values(c.edits ?? {}), ...Object.values(d.districts)].flatMap(x => [x.img, x.pic]).filter(Boolean))];
 /** is there anything a backup could keep, or loading one could overwrite? */
 const inUse = () => {
   const d = cleanData(get("data")), c = get("custom") ?? {};
@@ -398,7 +398,7 @@ export async function saveBackup() {
     say("creating the backup …");
     const data = cleanData(get("data")), custom = {places: get("custom")?.places ?? [], edits: get("custom")?.edits ?? {}}, images = {}, files = [];
     for (const [k, t] of Object.entries(IMAGES)) if (current(t)) images[k] = await pack(current(t));
-    for (const path of placeImages(custom)) files.push(await pack(path));
+    for (const path of ownImages(custom, data)) files.push(await pack(path));
     const text = JSON.stringify({type: BACKUP, format: FORMAT, date: stamp(), data, custom, tagStyles: tagDefList(cleanTagDefs(get("tagStyles"))), transit: cleanTransit(get("transit")), travel: cleanLevels(get("travel")), journals: get("journals") ?? {}, scenes: get("scenes") ?? {},
       settings: {...Object.fromEntries([...Object.keys(LIMITS), ...DEFAULT_COLORS].map(k => [k, get(k)]))}, images, files});
     foundry.utils.saveDataToFile(text, "application/json", `nc-navigator_Backup_${stamp()}.json`);
@@ -439,7 +439,7 @@ export async function loadBackup(file = null) {
     for (const [k, t] of Object.entries(IMAGES)) maps[t.key] = await unpackTo(d.images?.[k], t.kind);
     for (const x of files) moved.set(imagePath(x.path), await unpackTo(x, "place"));
     const to = x => ({...x, ...(x.img ? {img: moved.get(x.img) ?? x.img} : {}), ...(x.pic ? {pic: moved.get(x.pic) ?? x.pic} : {})});
-    const fresh = {data, transit, travel: cleanLevels(d.travel), journals: journals.out, scenes: scenes.out, ...maps, tagStyles: tagDefList(cleanTagDefs(d.tagStyles)),
+    const fresh = {data: {...data, districts: Object.fromEntries(Object.entries(data.districts).map(([k, x]) => [k, to(x)]))}, transit, travel: cleanLevels(d.travel), journals: journals.out, scenes: scenes.out, ...maps, tagStyles: tagDefList(cleanTagDefs(d.tagStyles)),
       custom: {places: custom.places.map(to), edits: Object.fromEntries(Object.entries(custom.edits).map(([k, x]) => [k, to(x)]))}};
     for (const k of DEFAULT_COLORS) { const v = d.settings?.[k]; if (typeof v === "string" && (/^(#[0-9a-f]{6})?$/i.test(v) || (v === "orig" && k === "otherColor"))) fresh[k] = v; }
     for (const [k, [lo, hi]] of Object.entries(LIMITS)) { const v = d.settings?.[k]; if (typeof v === "number" && v >= lo && v <= hi) fresh[k] = v; }

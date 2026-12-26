@@ -8,7 +8,7 @@ import {cleanTransit, loadTransit, saveTransit, changeLine, changeTimes, TIMES, 
 import {railRoute, clearRail, prepareLine} from "./rail.js";
 
 const MOD = "nc-navigator";
-const VERSION = "1.0.1";
+const VERSION = "1.0.2";
 // the map in map units: always 4000 wide, the height follows the proportions of the GM's image (see setMapSize)
 const IMG = {w: 4000, h: 3000};
 // numbered places, categories and the names of the districts come from a POI file or the GM (world setting "data")
@@ -120,6 +120,7 @@ const maskSrc = () => { try { return String(game.settings.get(MOD, "streetMask")
 /** a small button that empties a field of a dialog */
 const clearButton = n => `<button type="button" class="nca-clear" data-clear="${n}" title="Delete this text"><i class="fas fa-eraser"></i></button>`;
 /** the folder buttons next to "Own icon" and "Picture" */
+const imageField = (name, hint, value, what) => `<div class="form-group" title="${hint}"><label>${what}</label><div class="form-fields"><input type="text" name="${name}" value="${esc(value)}" placeholder="none"><button type="button" class="nca-clear" data-pickimg="${name}" title="Choose an image"><i class="fas fa-folder-open"></i></button>${clearButton(name)}</div></div>`;
 const pickImage = html => (html[0] ?? html).querySelectorAll("[data-pickimg]").forEach(b => b.addEventListener("click", () => {
   const input = b.closest("form").elements[b.dataset.pickimg];
   new foundry.applications.apps.FilePicker.implementation({type: "image", current: input.value, callback: path => { input.value = path; }}).render({force: true});
@@ -2038,7 +2039,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     const count = d => places.filter(x => x.district === d).length;
     const ccount = c => places.filter(x => catsOf(x).includes(c)).length;
     return `${this.pointsListHTML()}${fav.length ? `<div class="nca-h">Favourites</div><div class="nca-list">${fav.map(x => this.rowHTML(x)).join("")}</div>` : ""}${hasDistricts() ? `<div class="nca-h">Districts</div>
-      <div class="nca-list">${Object.entries(DISTRICTS).filter(([k, d]) => !isOutside(k) || count(k) || d.desc).map(([k, d]) => `<button type="button" class="nca-row" data-district="${k}" title="${esc(districtName(k))}">
+      <div class="nca-list">${Object.entries(DISTRICTS).filter(([k, d]) => !isOutside(k) || count(k) || d.desc || d.pic).map(([k, d]) => `<button type="button" class="nca-row" data-district="${k}" title="${esc(districtName(k))}">
         <span class="nca-swatch" style="background:${d.color}"></span><span class="nca-code">${k}</span><span class="nca-name">${esc(d.name)}</span>
         ${d.danger ? `<span class="nca-danger" title="${esc(d.danger)}"><i class="fas fa-triangle-exclamation"></i></span>` : ""}<span class="nca-count">${count(k)}</span></button>`).join("")}</div>` : ""}
       ${this.transitHTML()}
@@ -2068,7 +2069,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     const q = this.query.toLowerCase();
     const places = allPlaces(), tags = tagList(places).filter(([k]) => k.includes(q));
     const hits = sorted(places.filter(x => `${x.code ?? ""} ${x.name} ${x.desc ?? ""} ${tagsOf(x).join(" ")} ${districtName(x.district)} ${catsOf(x).map(c => CATEGORIES[c].label).join(" ")} ${linesOf(x).map(l => l.name).join(" ")}`.toLowerCase().includes(q)));
-    const dists = Object.entries(DISTRICTS).filter(([k, d]) => (!isOutside(k) || d.desc || places.some(x => x.district === k)) && (d.name.toLowerCase().includes(q) || d.gangs.toLowerCase().includes(q) || d.security.toLowerCase().includes(q)));
+    const dists = Object.entries(DISTRICTS).filter(([k, d]) => (!isOutside(k) || d.desc || d.pic || places.some(x => x.district === k)) && (d.name.toLowerCase().includes(q) || d.gangs.toLowerCase().includes(q) || d.security.toLowerCase().includes(q)));
     return `${tags.length ? `<div class="nca-chips">${tags.map(([k, v]) => tagChip(k, v.label, v.count)).join("")}</div>` : ""}${dists.length ? `<div class="nca-h">Districts</div><div class="nca-list">${dists.map(([k, d]) => `<button type="button" class="nca-row" data-district="${k}" title="${esc(districtName(k))}"><span class="nca-swatch" style="background:${d.color}"></span><span class="nca-code">${k}</span><span class="nca-name">${esc(d.name)}</span></button>`).join("")}</div>` : ""}
       <div class="nca-h">${hits.length} place${hits.length === 1 ? "" : "s"}</div><div class="nca-list">${hits.slice(0, 150).map(x => this.rowHTML(x, {showDistrict: true})).join("")}</div>`;
   }
@@ -2088,6 +2089,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       <div class="nca-card" style="border-left-color:${d.color}">
         <div class="nca-card-title" data-district="${k}" title="${esc(districtName(k))}"><span class="nca-code big" style="background:${d.color};color:#000">${k}</span> ${esc(d.name)}</div>
         <div class="nca-lightrow">${d.danger ? `<span class="nca-danger-chip">${esc(d.danger)}</span>` : ""}${this.lightButton("district", k)}</div>
+        ${pictureHTML(d, `data-dpic="${k}"`)}
         ${descHTML(d.desc)}
         ${factsHTML(d, k)}
         ${(() => { const pins = pinsOnDistrict(k); return pins.length ? `<div class="nca-pinned"><i class="fas fa-thumbtack"></i> Marked by ${pins.map(h => `<span style="--uc:${esc(userColor(h.u))}">${esc(h.u.name)}</span>`).join("")}</div>` : ""; })()}
@@ -2095,7 +2097,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
           ? `<button type="button" data-dunmark="${k}" class="nca-markloc is-on" title="Removes the marks of all players on this district"><i class="fas fa-thumbtack"></i> Unmark Location</button>`
           : `<button type="button" data-dmark="${k}" class="nca-markloc"><i class="fas fa-thumbtack"></i> Mark Location</button>`}
           ${isGM() ? `<button type="button" data-dedit="${k}"><i class="fas fa-pen"></i> Edit</button>
-          <button type="button" data-ddelete="${k}" class="nca-danger-btn" title="Delete name and texts – the zone stays"><i class="fas fa-eraser"></i> Delete texts</button>` : ""}<div class="nca-linkrow">${journalButton(`district:${k}`, `${k} ${d.name}`)}${sceneButton(`district:${k}`, `${k} ${d.name}`)}</div></div>
+          <button type="button" data-ddelete="${k}" class="nca-danger-btn" title="Delete name, texts and picture – the zone stays"><i class="fas fa-eraser"></i> Delete texts</button>` : ""}<div class="nca-linkrow">${journalButton(`district:${k}`, `${k} ${d.name}`)}${sceneButton(`district:${k}`, `${k} ${d.name}`)}</div></div>
       </div>
       ${places.length ? chips : `<p class="nca-help">No known locations in this district.</p>`}
       ${groups}
@@ -2222,6 +2224,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
     if (t.dataset.new) return t.dataset.new === "cat" ? this.editCategory() : this.setMode("add");
     if (t.dataset.catedit) return this.editCategory(t.dataset.catedit);
     if (t.dataset.catdelete) return this.deleteCategory(t.dataset.catdelete);
+    if (t.dataset.dpic) return showPicture({pic: DISTRICTS[t.dataset.dpic]?.pic, name: districtName(t.dataset.dpic)});
     if (t.dataset.dedit) return this.editDistrict(t.dataset.dedit);
     if (t.dataset.ddelete) return this.clearDistrict(t.dataset.ddelete);
     if (t.dataset.journal) return openJournal(t.dataset.journal, t.dataset.what);
@@ -2300,7 +2303,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       ...(onLine ? {icon: "train-subway", color: lineColor(onLine), lines: [line], cats: CATEGORIES.ncart ? ["ncart"] : []} : {})};
     const windowKey = `place:${x.id ?? ""}:${linesOf(x).map(l => l.id)}`; if (!isNew && isOpen(windowKey)) return;
     const cats = catsOf(x);
-    const pick = (name, hint, value, what) => `<div class="form-group" title="${hint}"><label>${what}</label><div class="form-fields"><input type="text" name="${name}" value="${esc(value)}" placeholder="none"><button type="button" class="nca-clear" data-pickimg="${name}" title="Choose an image"><i class="fas fa-folder-open"></i></button>${clearButton(name)}</div></div>`;
+    const pick = imageField;
     const content = `<form class="nca-edit nca-sections">
       ${section("place", "fa-location-dot", "Place", `
         <div class="form-group"><label>Name</label><div class="form-fields"><input type="text" name="name" value="${esc(x.rawName ?? x.name)}" placeholder="Unnamed place">${clearButton("name")}</div></div>
@@ -2387,16 +2390,17 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
       <div class="form-group nca-customlevel"${level === "custom" ? "" : " hidden"}><label>Custom level</label><div class="form-fields"><input type="text" name="customLevel" value="${esc(t.custom[k])}" maxlength="60" placeholder="e.g. Corporate lockdown">${clearButton("customLevel")}</div></div>`;
     const content = `<form class="nca-edit">${line("name", "Name")}
       <div class="form-group"><label>Colour</label><div class="form-fields">${colorField("color", d.color)}${colorReset("other", moduleColor(k))}</div></div>
+      ${imageField("pic", "Shown on the card of the district, a click enlarges it. Everybody loads it, so it has to be in a folder the players can read", d.pic, "Picture")}
       <div class="form-group stacked"><label>Description ${clearButton("desc")}</label><textarea name="desc" rows="5">${esc(d.desc)}</textarea></div>
       ${line("manager", "City Manager")}${line("security", "Security")}${levels}${line("gangs", "Gangs")}${line("danger", "Danger (warning on routes)")}</form>`;
     new Dialog({title: `Edit district: ${k} ${d.name}`, content, default: "save", render: html => {
-      dialogFields(html);
+      dialogFields(html); pickImage(html);
       const f = (html[0] ?? html).querySelector("form").elements, row = f.customLevel.closest(".form-group");
       f.level.addEventListener("change", () => { row.hidden = f.level.value !== "custom"; if (!row.hidden) f.customLevel.focus(); });
     }, buttons: {
       save: {icon: '<i class="fas fa-save"></i>', label: "Save", callback: async html => {
         const f = (html[0] ?? html).querySelector("form").elements;
-        await changeDistrict(k, Object.fromEntries(["name", "color", "desc", "manager", "security", "gangs", "danger"].map(n => [n, f[n].value.trim()])));
+        await changeDistrict(k, {...Object.fromEntries(["name", "color", "desc", "manager", "security", "gangs", "danger"].map(n => [n, f[n].value.trim()])), pic: imagePath(f.pic.value)});
         await changeLevel(k, {level: f.level.value, custom: f.customLevel.value, hardened: f.hardened.checked});
       }},
       cancel: {icon: '<i class="fas fa-times"></i>', label: "Cancel"},
@@ -2404,7 +2408,7 @@ class NavigatorMap extends foundry.applications.api.ApplicationV2 {
   }
   async clearDistrict(k) {
     const d = DISTRICTS[k]; if (!isGM() || !d) return;
-    const ok = await Dialog.confirm({title: "Delete district texts", content: `<p>Delete name and texts of the district <b>${esc(k)} ${esc(d.name)}</b>? Its zone, colour, places and links stay.</p>`, defaultYes: false});
+    const ok = await Dialog.confirm({title: "Delete district texts", content: `<p>Delete name, texts and picture of the district <b>${esc(k)} ${esc(d.name)}</b>? Its zone, colour, places and links stay.</p>`, defaultYes: false});
     if (ok) await clearDistrict(k);
   }
 
@@ -2714,8 +2718,8 @@ const factsHTML = (d, k) => {
   const row = (name, v) => `<dt>${name}</dt><dd>${esc(v || "—")}</dd>`;
   return texts || level ? `<dl class="nca-facts">${texts ? row("City Manager", d.manager) + row("Security", d.security) : ""}${level ? row("Security level", level) : ""}${texts ? row("Gangs", d.gangs) : ""}</dl>` : "";
 };
-/** the picture of a place, and enlarged in a window of its own */
-const pictureHTML = x => x.pic ? `<button type="button" class="nca-pic" data-pic title="Enlarge the picture"><img src="${esc(x.pic)}" alt="${esc(x.name)}" draggable="false"></button>` : "";
+/** the picture of a place or district, and enlarged in a window of its own */
+const pictureHTML = (x, action = "data-pic") => x.pic ? `<button type="button" class="nca-pic" ${action} title="Enlarge the picture"><img src="${esc(x.pic)}" alt="${esc(x.name)}" draggable="false"></button>` : "";
 const showPicture = x => { if (x?.pic) new foundry.applications.apps.ImagePopout({src: x.pic, window: {title: x.name}}).render({force: true}); };
 function refreshMarks() {
   const app = NavigatorMap.instance;

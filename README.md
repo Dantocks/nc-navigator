@@ -1,4 +1,4 @@
-# NC Navigator 1.0.1
+# NC Navigator 1.0.2
 
 An interactive city map window for **Foundry VTT V13**, for use with Cyberpunk RED – on **a map image you bring yourself**. Made for the map of the free *Night City Atlas* DLC by R. Talsorian Games.
 
@@ -60,13 +60,13 @@ In Foundry: **Add-on Modules → Install Module**, paste this link into **Manife
 https://github.com/Dantocks/nc-navigator/releases/latest/download/module.json
 ```
 
-Or by hand: unzip `nc-navigator_v1.0.1.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
+Or by hand: unzip `nc-navigator_v1.0.2.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
 
 ## Save and load
 For the GM under Module Settings → **Files & Backup**; the button **Files & Backup** at the bottom of the overview leads there.
 
 ### Backup
-- **Backup NC Navigator** saves everything of this world in **one file**: places with texts and GM notes, categories, districts with colours and security levels, transit lines, tags, journal and battlemap links, map image, street map, own icons and pictures of the places, and the world settings (map width, times of the trains, blink delay, default colours).
+- **Backup NC Navigator** saves everything of this world in **one file**: places with texts and GM notes, categories, districts with colours and security levels, transit lines, tags, journal and battlemap links, map image, street map, own icons, pictures of places and districts, and the world settings (map width, times of the trains, blink delay, default colours).
 - **Load Backup** **replaces everything** in the world with the file. It shows first what the file contains, offers to back up the present state and asks twice. In a new world the button is also on the setup screen.
 - Images are only uploaded when they are not in Foundry yet. They go to `Data/nc-navigator/`.
 - Not included: marks and markers of the players, and favourites, and the settings everybody has on their own screen, such as the icon size.
@@ -105,11 +105,11 @@ Journal and battlemap links only work in the world they come from; links that do
 - **Colours:** next to every colour is its hex code, to type or to copy.
 - **New place:** button **New place** (toolbar or overview), then click on the map, or right-click the map.
 - **Categories:** open one in the overview → **Edit** (name, icon) or **Delete** (its places stay). **New category** is in the overview.
-- **Districts:** open one → **Edit** (name, description, facts, security level, colour) or **Delete texts** (name and texts go, the zone stays). The shape of a zone cannot be changed. **Outskirts** and **Badlands** can be chosen as the district of a place outside of the city: they have no zone on the map and appear in the overview once a place belongs to them. The security level is heavy, medium, light or a text of your own, *Hardened* if you like; the card then shows for example *Heavy (hardened)*.
+- **Districts:** open one → **Edit** (name, colour, picture, description, facts, security level) or **Delete texts** (name, texts and picture go, the zone stays). The shape of a zone cannot be changed. **Outskirts** and **Badlands** can be chosen as the district of a place outside of the city: they have no zone on the map and appear in the overview once a place belongs to them. The security level is heavy, medium, light or a text of your own, *Hardened* if you like; the card then shows for example *Heavy (hardened)*.
 
 ## Delete
 - **One place:** open its card → **Delete**. Works for every place, also for the numbered ones from a POI file.
-- **All places:** Module Settings → **Delete all POIs** – on request names and texts of the districts as well; the zones, map and categories stay.
+- **All places:** Module Settings → **Delete all POIs** – on request names, texts and pictures of the districts as well; the zones, map and categories stay.
 
 Both ask first. Deleted places only come back from a backup or a saved POI file.
 
@@ -136,7 +136,7 @@ The settings are grouped in five sections that open and close; each user's open 
 | | **Times per line** | Button: speed, stop and change for every single line. |
 | **Files & Backup** | **Backup, POIs, Map, Street Map, Transit Lines** | Buttons to save and load, see *Save and load*. |
 | | **Remove map** | Button: removes map image and street map from this world – places, districts and transit lines stay. |
-| | **Delete POIs** | Button: deletes all places with their texts and links, on request names and texts of the districts as well – zones and map stay. |
+| | **Delete POIs** | Button: deletes all places with their texts and links, on request names, texts and pictures of the districts as well – zones and map stay. |
 
 The two remove buttons ask first and offer to save before removing. *Delete POIs* and *Load Backup* show a red warning and ask twice, the second time with a check mark.
 
