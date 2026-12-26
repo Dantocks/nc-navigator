@@ -8,7 +8,7 @@ import {cleanTransit, loadTransit, saveTransit, changeLine, changeTimes, TIMES, 
 import {railRoute, clearRail, prepareLine} from "./rail.js";
 
 const MOD = "nc-navigator";
-const VERSION = "1.0.0";
+const VERSION = "1.0.1";
 // the map in map units: always 4000 wide, the height follows the proportions of the GM's image (see setMapSize)
 const IMG = {w: 4000, h: 3000};
 // numbered places, categories and the names of the districts come from a POI file or the GM (world setting "data")
@@ -178,13 +178,19 @@ const placeSections = html => {
 /** black or white, whatever is easier to read on this colour */
 const textOn = c => { const [a, b, d] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return a * 0.299 + b * 0.587 + d * 0.114 > 130 ? "#000" : "#fff"; };
 const tagVars = c => `--tag:${esc(c)};--tagt:${textOn(c)}`;
-/** a random colour from the whole colour wheel that is not too close to the ones in use; only when there is no such colour left, the one that differs most */
+/** random colours: hues that look different to the eye (the wheel itself has far more green and blue than orange or yellow) in four styles as [saturation from, to, lightness from, to] */
+const HUES = [0, 14, 28, 42, 54, 74, 100, 135, 158, 176, 190, 205, 222, 242, 264, 284, 306, 334];
+const STYLES = [[0.8, 1, 0.48, 0.6], [0.65, 0.95, 0.7, 0.82], [0.28, 0.5, 0.48, 0.66], [0.6, 0.9, 0.32, 0.42]];   // vivid, pastel, muted, dark
+const lastRandom = [];   // the latest ones, so they do not come back at once
+/** a random colour that is not too close to the ones in use; only when there is no such colour left, the one that differs most */
 const freeColor = used => {
-  const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), taken = used.map(rgb), hex = (h, s, l) => `#${[0, 8, 4].map(n => { const k = (n + h / 30) % 12; return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0"); }).join("")}`;
+  const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), taken = [...used, ...lastRandom].map(rgb), any = list => list[Math.floor(Math.random() * list.length)], from = (lo, hi) => lo + Math.random() * (hi - lo);
+  const hex = (h, s, l) => `#${[0, 8, 4].map(n => { const k = (n + h / 30) % 12; return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0"); }).join("")}`;
   const gap = c => { const [r, g, b] = rgb(c); return Math.sqrt(Math.min(...taken.map(t => 2 * (r - t[0]) ** 2 + 4 * (g - t[1]) ** 2 + 3 * (b - t[2]) ** 2), Infinity)); };
-  const tries = Array.from({length: 80}, () => { const c = hex(Math.random() * 360, 0.55 + Math.random() * 0.4, 0.42 + Math.random() * 0.26); return [c, gap(c)]; });
-  for (const far of [150, 100, 60]) { const found = tries.find(t => t[1] >= far); if (found) return found[0]; }   // the first one, not the farthest: that would always be the opposite colour
-  return tries.reduce((a, b) => b[1] > a[1] ? b : a)[0];
+  const tries = Array.from({length: 80}, () => { const [s0, s1, l0, l1] = any(STYLES), c = hex((any(HUES) + from(-5, 5) + 360) % 360, from(s0, s1), from(l0, l1)); return [c, gap(c)]; });
+  const color = ([130, 90, 55].map(far => tries.find(t => t[1] >= far)).find(Boolean) ?? tries.reduce((a, b) => b[1] > a[1] ? b : a))[0];   // the first one, not the farthest: that would always be the opposite colour
+  lastRandom.push(color); if (lastRandom.length > 6) lastRandom.shift();
+  return color;
 };
 /** what gets a colour of its own, with the world setting for its default: a colour, "" = random, "orig" = the one it had at first */
 const COLOR_KINDS = {

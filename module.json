@@ -2,7 +2,7 @@
   "id": "nc-navigator",
   "title": "NC Navigator",
   "description": "<p>An interactive city map window for use with Cyberpunk RED – on <b>a map image you bring yourself</b>, made for the map of the free Night City Atlas DLC: own places with categories, coloured tags, favourites and search, districts, shared marks and position markers (\"I am here\", \"We are here\", pins), routes with travel times, transit lines from your own SVG file, ping, journal and battlemap links, saving and loading of POIs and map as files, and \"Show to Players\". Opens from the Token Controls. Ships without map image, locations, names and texts; the districts are zones with a letter and a colour. Inspired by <a href=\"https://github.com/samroaleksej-bit/night-city-map\">Night City · Interactive Map</a> by Verlierboy. Made with Claude.ai.</p>",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "authors": [
     {
       "name": "Dantocks",
@@ -23,5 +23,5 @@
   "license": "LICENSE",
   "url": "https://github.com/Dantocks/nc-navigator",
   "manifest": "https://github.com/Dantocks/nc-navigator/releases/latest/download/module.json",
-  "download": "https://github.com/Dantocks/nc-navigator/releases/download/v1.0.0/nc-navigator_v1.0.0.zip"
+  "download": "https://github.com/Dantocks/nc-navigator/releases/download/v1.0.1/nc-navigator_v1.0.1.zip"
 }
