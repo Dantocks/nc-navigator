@@ -1,4 +1,4 @@
-# NC Navigator 0.9.0 (Beta)
+# NC Navigator 1.0.0
 
 An interactive city map window for **Foundry VTT V13**, for use with Cyberpunk RED – on **a map image you bring yourself**. Made for the map of the free *Night City Atlas* DLC by R. Talsorian Games.
 
@@ -34,12 +34,11 @@ Only use map images you are allowed to use, and only share them where you may.
 ## Features
 - **Open:** Token Controls (left toolbar) → map icon "NC Navigator", or a key binding of your choice in Configure Controls
 - **Map:** drag to move, mouse wheel to zoom, right-click for the menu
-- **Places** (GM): name, description, GM notes, categories, icon (from the category, chosen or an image of your own) and colour; hide them from players, move or delete them. Lines like `Nearby: The market` at the end of a description are shown as a list, as on the district cards (transit lines too)
+- **Places** (GM): name, description, GM notes, categories, icon (from the category, chosen or an image of your own), colour, size and opacity; hide them from players, move or delete them. Lines like `Nearby: The market` at the end of a description are shown as a list, as on the district cards (transit lines too)
 - **Backup** (GM): everything in one file, to keep it safe or to move to another world. POIs, map, street map and transit lines can also be saved and loaded one by one (see below)
 - **Search and categories:** Bars & Clubs, Restaurants, Shops, Medical, Corporations, Gangs and more
-- **Tags** (GM): any words for a place, such as *Clothes* or *Weaponry*. A click on a tag lists all its places and highlights them on the map; the search finds tags too. Module Settings → **Edit tags** creates, renames, colours and deletes them
+- **Tags** (GM): any words for a place, such as *Clothes* or *Weaponry*. A click on a tag lists all its places and highlights them on the map; the search finds tags too. Module Settings → **Edit tags** creates, renames, colours and deletes them; the pencil on the card of a tag changes its name and colour
 - **Favourites:** the star in a list or on a card puts a place first in your lists. Every user has their own
-- **Territories** (GM): areas on the map, for example of gangs, with a logo of your own, colour and opacity (see below)
 - **Shared marks (live):** a click on a place marks it for everybody, in the user's colour; another click removes the mark (players need a GM online to remove other users' marks). Only want to read? **Right-click → Show info** (also *District* and *Line*) opens the card without marking anything. The switch **Not highlighted / Highlighted** on every card shows and changes the mark
 - **Markers for everybody:** "I am here", "We are here" and any number of pins, with own name and symbol
 - **Journal and Battlemap:** link a journal (or a page) and a scene to every place – GM right-click links, left-click opens
@@ -61,23 +60,23 @@ In Foundry: **Add-on Modules → Install Module**, paste this link into **Manife
 https://github.com/Dantocks/nc-navigator/releases/latest/download/module.json
 ```
 
-Or by hand: unzip `nc-navigator_v0.9.0.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
+Or by hand: unzip `nc-navigator_v1.0.0.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
 
 ## Save and load
 For the GM under Module Settings → **Files & Backup**; the button **Files & Backup** at the bottom of the overview leads there.
 
 ### Backup
-- **Backup NC Navigator** saves everything of this world in **one file**: places with texts and GM notes, categories, districts with colours and security levels, transit lines, territories, journal and battlemap links, map image, street map, own icons, pictures and logos, and the world settings (map width, times of the trains, blink delay).
+- **Backup NC Navigator** saves everything of this world in **one file**: places with texts and GM notes, categories, districts with colours and security levels, transit lines, tags, journal and battlemap links, map image, street map, own icons and pictures of the places, and the world settings (map width, times of the trains, blink delay, default colours).
 - **Load Backup** **replaces everything** in the world with the file. It shows first what the file contains, offers to back up the present state and asks twice. In a new world the button is also on the setup screen.
 - Images are only uploaded when they are not in Foundry yet. They go to `Data/nc-navigator/`.
-- Not included: marks and markers of the players, and the settings everybody has on their own screen, such as the icon size.
+- Not included: marks and markers of the players, and favourites, and the settings everybody has on their own screen, such as the icon size.
 
 ### Single files
 
 | Button | What it does |
 |---|---|
-| **Save POIs** | Saves all POIs in **one file**: places with texts, GM notes and categories, **the districts with their areas**, the transit lines with their stations, territories, tags, journal and battlemap links, the map width in km. |
-| **Load POIs** | Loads such a file – **Add** to what you have or **Replace** your places, districts and transit lines (lines and territories only if the file has some). |
+| **Save POIs** | Saves all POIs in **one file**: places with texts, GM notes and categories, **the districts with their areas**, the transit lines with their stations, tags, journal and battlemap links, the map width in km. |
+| **Load POIs** | Loads such a file – **Add** to what you have or **Replace** your places, districts and transit lines (lines only if the file has some). |
 | **Save Map** | Saves the map image as an ordinary image file. |
 | **Load Map** | Loads a map image from your computer. It is stored in `Data/nc-navigator/`, so module updates do not touch it. |
 | **Save Street Map** | Saves the street map for the routes as an ordinary image file. |
@@ -92,9 +91,10 @@ Journal and battlemap links only work in the world they come from; links that do
 **The files contain your map and texts in full, including GM notes and hidden places.** Only share what you are allowed to share.
 
 ## Edit and create
-- **Places:** open the card → **Edit**: name, description, GM notes, categories. The eraser next to a field deletes its text – a place may have no name and no description.
-- **Icon of a place:** *Icon from category* takes the icon of its first category and follows it, or choose one from the list. **Own icon** shows an image of yours instead; with **Use the colour above for the own icon** it takes the colour of the place (made for icons in one colour, such as SVG files).
-- **Size on the map:** *Default (as in Settings)* follows the *Icon size* everybody chooses in the settings. Small to huge make this one place smaller or larger, in % of that size.
+- **Places:** open the card → **Edit**. The window has sections that open and close: *Place*, *Look on the map*, *Tags*, *Categories*, *Transit lines*, *Texts and picture*. The eraser next to a field deletes its text – a place may have no name and no description.
+- **Icon of a place:** *Icon from category* takes the icon of its first category and follows it, or choose one from the list. **Own icon** shows an image of yours instead; with **Own icon in the colour above** it takes the colour of the place (made for icons in one colour, such as SVG files).
+- **Size:** *Default (as in Settings)* follows the *Icon size* everybody chooses in the settings. Small to huge make this one place smaller or larger, in % of that size.
+- **Opacity:** makes the icon see-through. A large, faint logo of your own marks for example the turf of a gang; the name below it stays solid.
 - **Icon on the map:** *Dynamic* (normal for new places) shows the chosen icon; while one of its categories is open or one of its lines is shown, the place takes the icon of that category or the dot of the line. *Fixed* always shows the same: the chosen icon, the icon of one of its categories, or the dot of its line, which comes and goes with the line. The last one is what stations use.
 - **Always on top:** drawn above all other places where they overlap.
 - **Always show the name:** the name stays below the icon. The name of a station appears together with its line.
@@ -106,14 +106,6 @@ Journal and battlemap links only work in the world they come from; links that do
 - **New place:** button **New place** (toolbar or overview), then click on the map, or right-click the map.
 - **Categories:** open one in the overview → **Edit** (name, icon) or **Delete** (its places stay). **New category** is in the overview.
 - **Districts:** open one → **Edit** (name, description, facts, security level, colour) or **Delete texts** (name and texts go, the zone stays). The shape of a zone cannot be changed. **Outskirts** and **Badlands** can be chosen as the district of a place outside of the city: they have no zone on the map and appear in the overview once a place belongs to them. The security level is heavy, medium, light or a text of your own, *Hardened* if you like; the card then shows for example *Heavy (hardened)*.
-
-### Territories
-Right-click the map → **Add a territory here**, or **New territory** in the overview. A territory is an oval area with a name, a description, a colour, a logo (an image of your own), width, height and opacity. It can be hidden from players and have a journal and a battlemap. The module contains no logos.
-- The mouse goes through a territory, so districts and places below it work as usual. **Right-click → Territory** or a click in the overview opens its card.
-- The button **Territories** in the toolbar shows and hides all of them, for every user on their own screen; **Show to Players** passes it on. The setting *Territory strength* makes them all weaker or stronger on your screen.
-- They are part of **Save POIs** and **Backup**. *Delete all POIs* leaves them alone.
-
-The district zones on the map react as soon as map image and street map are loaded.
 
 ## Delete
 - **One place:** open its card → **Delete**. Works for every place, also for the numbered ones from a POI file.
@@ -132,11 +124,11 @@ The settings are grouped in five sections that open and close; each user's open 
 | **Display** | **Reset keeps Districts and NCART** | Reset and Reset All leave the two buttons as they are. For every user. |
 | | **District zone strength** | How strongly the district zones are filled, for every user on their own screen (0–200 %, 0 = only outlines). |
 | | **Hover strength** | How strongly a zone is filled (the outline stays) and a transit line glows under the mouse, for every user on their own screen (0–300 %). |
-| | **Territory strength** | How strongly the territories cover the map, on top of their own opacity, for every user on their own screen (0–200 %). |
 | | **Icon size** | How large pins, stations and markers are on the map, from L to XXXS (default M), for every user on their own screen. |
 | | **Blink delay** | How long the mouse has to rest before something blinks for everybody (0–2 s). |
-| | **District colours** | Button: the colours of all districts in one list, each with a button back to the module's colour. |
-| | **Tags** | Button: all tags in one list. Create new ones, rename them by a click on the name, give each a colour (picker or hex code), or delete them, also from their places. New tags get a random colour that differs from the others; you choose whether the reset button sets a random colour as well or a fixed one. |
+| | **Default colours** | Button: the colour of new places, of new tags and of everything else (transit lines, districts): a fixed one, a random one that differs from those in use, or for the last group the original one. The round arrow behind every colour in the module sets it as well. |
+| | **District colours** | Button: the colours of all districts in one list, with a button for all colours of the module. |
+| | **Tags** | Button: all tags in one list. Create new ones, rename them by a click on the name, give each a colour (picker or hex code), or delete them, also from their places. New tags and the round arrow get a random colour that differs from the others, or a fixed one of your choice. |
 | **Transit lines (NCART)** | **Transit line opacity** | How strongly the transit lines cover the map, for every user on their own screen (10–100 %). |
 | | **Transit line width** | How wide the lines are, for every user on their own screen (30–200 %, 100 = as drawn). |
 | | **Transit line hit area** | How close the mouse has to be before a line appears or can be clicked: 1 only the middle, 2 the coloured part, 3 the whole line with its outline and one pixel more. |
@@ -166,7 +158,7 @@ A click on a line – on the map or in the list – marks it for everybody and o
 
 **Stations are ordinary places** that belong to one or more lines: with description, GM notes, journal, battlemap, search, marks and routes. They appear as small dots in the colours of their lines, together with the line. A place that should stay visible without its line, such as a bar with a stop, gets *Icon on the map: Dynamic* or *Fixed* under **Edit**.
 - **New station:** open the card of a line → **Add station** → click the map. If you click an existing station, it becomes a stop of this line as well.
-- **From a place you already have:** **Edit** → tick its lines under *Station of transit lines*.
+- **From a place you already have:** **Edit** → tick its lines under **Transit lines**.
 - Without transit lines the stations are shown as normal pins.
 
 This is how the SVG has to look:

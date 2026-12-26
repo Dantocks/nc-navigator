@@ -464,19 +464,11 @@ section[data-category="nc-navigator"]:has(> .nca-set-group) { gap: 8px; }
 :is(.nca-plabel, .nca-text).is-dim { opacity: .35; }
 :is(.nca-plabel, .nca-text).is-hidden { opacity: .55; }
 :is(.nca-plabel, .nca-text).is-blink { animation: nca-blink .6s ease-in-out infinite; z-index: 3; }
-/* territories: below districts, lines and places; the mouse goes through them */
-.nca-areas { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.nca-area { position: absolute; display: none; place-items: center; transform: translate(-50%, -50%); }
-.nca-areas.is-shown .nca-area, .nca-area:is(.is-on, .is-blink) { display: grid; }
-.nca-area > :is(u, img) { grid-area: 1 / 1; opacity: min(1, calc(var(--ao) * var(--af, 1))); }
-.nca-area:is(.is-on, .is-blink) > :is(u, img) { opacity: max(.35, min(1, calc(var(--ao) * var(--af, 1)))); }
-.nca-area u { width: 100%; height: 100%; box-sizing: border-box; border: calc(2px * var(--inv)) solid var(--ac); border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--ac) 70%, transparent), color-mix(in srgb, var(--ac) 45%, transparent)); }
-.nca-area.is-hidden u { border-style: dashed; }
-.nca-area.is-on u { border-width: calc(4px * var(--inv)); }
-.nca-area img { width: 100%; height: 100%; min-width: 0; min-height: 0; border: none; object-fit: contain; }
-.nca-area.has-zone img { width: 64%; height: 64%; }
-.nca-area b { position: absolute; left: 50%; top: 100%; padding: 1px 6px; font-size: 12px; white-space: nowrap; color: #fff; background: rgba(0, 0, 0, .72); border-bottom: 2px solid var(--ac); border-radius: 3px; transform: translate(-50%, -50%) scale(var(--lab)); }
-.nca-area.is-blink { animation: nca-blink .6s ease-in-out infinite; }
+/* a place with an opacity of its own (--po); the name below it stays solid */
+.nca-pin > * { opacity: var(--po, 1); }
+.nca-text { opacity: var(--po, 1); }
+.nca-text.is-dim { opacity: calc(.35 * var(--po, 1)); }
+.nca-text.is-hidden { opacity: calc(.55 * var(--po, 1)); }
 /* favourites and tags */
 .nca-star { flex: 0 0 16px; font-size: 11px; text-align: center; color: var(--n-muted); opacity: .35; }
 .nca-row:hover .nca-star, .nca-star.is-fav { opacity: 1; }
@@ -513,8 +505,8 @@ section[data-category="nc-navigator"]:has(> .nca-set-group) { gap: 8px; }
 .nca-tagpanel[hidden] { display: none; }
 .nca-tagpanel [data-tagname] { flex: 1 1 0; min-width: 0; height: 28px; margin-right: 6px; }
 .nca-tagpanel input[type=color] { flex: 0 0 48px; width: 48px; height: 26px; }
-.nca-tagpick { position: relative; }
-.nca-tagmenu { position: absolute; z-index: 20; left: 0; right: 30px; top: calc(100% + 4px); max-height: 190px; overflow-y: auto; background: var(--n-input); border: 1px solid var(--n-accent); border-radius: 4px; }
+.nca-tagpick.is-open [data-newtag] { border-color: var(--n-accent); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.nca-tagmenu { margin: -1px 30px 0 0; max-height: 190px; overflow-y: auto; background: var(--n-input); border: 1px solid var(--n-accent); border-radius: 0 0 4px 4px; }
 .nca-tagmenu[hidden] { display: none; }
 .nca-tagopt { padding: 4px 8px; cursor: pointer; }
 .nca-tagopt:is(:hover, .is-at) { background: var(--n-hover); }
@@ -553,3 +545,14 @@ section[data-category="nc-navigator"]:has(> .nca-set-group) { gap: 8px; }
 .nca-resetcolor { display: flex; align-items: center; }
 .nca-resetcolor[hidden] { display: none; }
 .nca-resetcolor input[type=color] { flex: 0 0 48px; width: 48px; height: 24px; padding: 0; border: none; background: none; }
+.nca-cardname { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.nca-cardedit { flex: 0 0 26px; width: 26px; height: 24px; min-height: 0; margin: 0; padding: 0; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+.nca-cardedit i { margin: 0; font-size: 12px; }
+.nca.is-collapsed :is(.nca-cardname, .nca-cardedit) { display: none; }
+.nca-tagpanel.is-single { margin-top: 0; padding: 0; border: none; }
+.nca-tagpanel .notes { margin: 6px 0 0; }
+.nca-defrow { min-height: 28px; }
+.nca-defrow .nca-colname { flex: 1 1 0; }
+.nca-defrow select { flex: 0 0 140px; width: 140px; }
+.nca-defrow .nca-resetcolor { flex: 0 0 142px; }
+.nca-defrow .nca-resetcolor.is-off { visibility: hidden; }
