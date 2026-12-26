@@ -24,6 +24,27 @@ const keys = v => (Array.isArray(v) ? v : []).filter(k => typeof k === "string" 
 const lineKeys = x => { const k = keys(x.lines); return k.length ? {lines: k} : {}; };
 const list = (v, fn) => (Array.isArray(v) ? v : []).filter(isObj).map(fn).filter(Boolean);
 
+/** the size of one place on the map, on top of the icon size of every user */
+export const PLACE_SIZES = {S: 0.7, L: 1.5, XL: 2, XXL: 3};
+/** tags: from a list or from what was typed ("Clothes, Weaponry"); every tag once, whatever its capitals */
+export const tagKey = t => String(t).toLowerCase();
+export function cleanTags(v) {
+  const out = new Map();
+  for (const t of (Array.isArray(v) ? v : String(v ?? "").split(",")).filter(t => typeof t === "string").map(t => t.replace(/[\s,#]+/g, " ").trim().slice(0, 30).trim())) if (t && !out.has(tagKey(t))) out.set(tagKey(t), t);
+  return [...out.values()].slice(0, 20);
+}
+/** the world setting "tagStyles": all tags the GM created or used, key → {label, color}; color "" = the normal one */
+export const cleanTagDefs = v => new Map(list(v?.list, x => { const label = cleanTags([x.tag])[0]; return label ? [tagKey(label), {label, color: /^#[0-9a-f]{6}$/i.test(x.color) ? x.color.toLowerCase() : ""}] : null; }));
+export const tagDefList = map => ({list: [...map.values()].map(({label, color}) => ({tag: label, color}))});
+const SHOW = /^(dyn|icon|line|cat:[A-Za-z0-9_-]{1,32})$/;   // which icon the map shows, see showOf in main.js
+/** how a place shows on the map: size, always on top, name always visible – and its tags */
+const lookOf = x => { const tags = Array.isArray(x.tags) ? cleanTags(x.tags) : []; return {...(Object.hasOwn(PLACE_SIZES, str(x.size)) ? {size: x.size} : {}), ...(SHOW.test(str(x.show)) ? {show: x.show} : {}), ...(x.top === true ? {top: true} : {}), ...(x.label === true ? {label: true} : {}), ...(tags.length ? {tags} : {})}; };
+const num = (v, lo, hi, def) => typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def;
+/** the world setting "areas": territories, e.g. of gangs – centre relative to the map, w and h in % of the map width, opacity in % */
+export const cleanAreas = v => list(v?.list, x => !okId(x.id) || pos(x.x) === null || pos(x.y) === null ? null
+  : {id: x.id, name: str(x.name), desc: str(x.desc), img: imagePath(x.img), color: COLOR.test(x.color) ? x.color : "#b3271f", zone: x.zone !== false || !imagePath(x.img), label: x.label === true, hidden: x.hidden === true,
+    w: num(x.w, 1, 60, 10), h: num(x.h, 1, 60, 10), opacity: num(x.opacity, 5, 100, 60), x: pos(x.x), y: pos(x.y)});
+
 /** the world setting "data": numbered places, categories, districts and their areas – all from a POI file */
 export function cleanData(d) {
   const districts = entries(d?.districts, x => !isObj(x) ? null : {
@@ -52,27 +73,31 @@ export const categoriesOf = data => Object.keys(data.categories).length || data.
 const TEXTS = ["name", "desc", "manager", "security", "gangs", "danger"];
 const NO_TEXTS = Object.fromEntries(TEXTS.map(t => [t, ""]));
 /** all districts: the zones of the module (letter and colour only), with what the GM wrote or loaded on top */
+/** a district without a zone, outside of the city: it keeps its name when the texts are deleted */
+export const isOutside = k => Object.hasOwn(DEFAULT_DISTRICTS, k) && !!DEFAULT_DISTRICTS[k].outside;
 export const districtsOf = data => ({
-  districts: {...Object.fromEntries(Object.entries(DEFAULT_DISTRICTS).map(([k, d]) => [k, {...NO_TEXTS, ...d}])), ...data.districts},
+  districts: {...Object.fromEntries(Object.entries(DEFAULT_DISTRICTS).map(([k, d]) => [k, {...NO_TEXTS, ...d, ...data.districts[k], ...(isOutside(k) ? {name: data.districts[k]?.name || d.name} : {})}])), ...Object.fromEntries(Object.entries(data.districts).filter(([k]) => !Object.hasOwn(DEFAULT_DISTRICTS, k)))},
   districtPaths: {...DEFAULT_PATHS, ...data.districtPaths},
 });
-const textCount = districts => Object.values(districts).filter(d => TEXTS.some(t => d[t])).length;
+const textCount = districts => Object.entries(districts).filter(([k, d]) => TEXTS.some(t => d[t] && !(t === "name" && isOutside(k) && d.name === DEFAULT_DISTRICTS[k].name))).length;
+const zoneCount = districts => Object.keys(districts).filter(k => !isOutside(k)).length;
 /** districts from a file on top of the present ones: an empty text in the file does not delete one */
 const mergeDistricts = (old, add) => ({...old, ...Object.fromEntries(Object.entries(add).map(([k, d]) => [k, !old[k] ? d : {...d, ...Object.fromEntries(TEXTS.map(t => [t, d[t] || old[k][t]]))}]))});
 const okId = v => typeof v === "string" && v.length > 0 && v.length <= 100;
 const cleanOwn = v => list(v, x => !okId(x.id) || pos(x.x) === null || pos(x.y) === null ? null
   : {id: x.id, name: str(x.name), desc: str(x.desc), notes: str(x.notes), hidden: !!x.hidden, icon: ICON.test(x.icon) ? x.icon : "location-dot", ...(imagePath(x.img) ? {img: imagePath(x.img)} : {}), ...(x.tint === true ? {tint: true} : {}), ...(imagePath(x.pic) ? {pic: imagePath(x.pic)} : {}),
-    color: COLOR.test(x.color) ? x.color : "#ffd400", cats: keys(x.cats), district: KEY.test(str(x.district)) ? x.district : "", ...lineKeys(x), x: pos(x.x), y: pos(x.y)});
+    color: COLOR.test(x.color) ? x.color : "#ffd400", cats: keys(x.cats), district: KEY.test(str(x.district)) ? x.district : "", ...lineKeys(x), ...lookOf(x), x: pos(x.x), y: pos(x.y)});
 const cleanEdits = v => entries(v, x => !isObj(x) ? null : {
   ...(typeof x.name === "string" ? {name: x.name} : {}), ...(typeof x.desc === "string" ? {desc: x.desc} : {}), ...(typeof x.notes === "string" ? {notes: x.notes} : {}),
-  ...(typeof x.hidden === "boolean" ? {hidden: x.hidden} : {}), ...(typeof x.pic === "string" ? {pic: imagePath(x.pic)} : {}), ...(Array.isArray(x.cats) ? {cats: keys(x.cats)} : {}), ...(Array.isArray(x.lines) ? {lines: keys(x.lines)} : {})});
-/** the links of one kind ("district" / "place" / "line") */
+  ...(typeof x.hidden === "boolean" ? {hidden: x.hidden} : {}), ...(typeof x.pic === "string" ? {pic: imagePath(x.pic)} : {}), ...(Array.isArray(x.cats) ? {cats: keys(x.cats)} : {}), ...(Array.isArray(x.lines) ? {lines: keys(x.lines)} : {}),
+  ...(typeof x.top === "boolean" ? {top: x.top} : {}), ...(typeof x.label === "boolean" ? {label: x.label} : {}), ...(Array.isArray(x.tags) ? {tags: cleanTags(x.tags)} : {})});
+/** the links of one kind ("district" / "place" / "line" / "area") */
 const linksOf = (v, kind) => Object.fromEntries(Object.entries(v ?? {}).filter(([k]) => k.startsWith(`${kind}:`)));
 /** journal / scene links: only those that exist in this world */
 function cleanLinks(v) {
   const out = {}; let lost = 0;
   for (const [k, uuid] of Object.entries(isObj(v) ? v : {})) {
-    if (!/^(place|district|line):.{1,100}$/.test(k) || typeof uuid !== "string") continue;
+    if (!/^(place|district|line|area):.{1,100}$/.test(k) || typeof uuid !== "string") continue;
     let doc = null; try { doc = fromUuidSync(uuid); } catch { /* not a valid link */ }
     if (doc) out[k] = uuid; else lost++;
   }
@@ -130,13 +155,14 @@ async function danger({title, head, text, more = "", saves, go, sure, yes, form 
 }
 
 // ------------------------------------------------------------------ POIs
+const areaText = n => n ? `, ${n} territor${n === 1 ? "y" : "ies"}` : "";
 export function savePois() {
   if (!game.user.isGM) return false;
-  const data = cleanData(get("data")), {places, categories, noCategories} = data, {districts, districtPaths} = districtsOf(data), c = get("custom") ?? {}, own = c.places ?? [], transit = cleanTransit(get("transit")), nl = transit.lines.length;
-  const n = own.length + places.length, nd = Object.keys(districts).length;
-  if (!n && !nl && !textCount(districts)) { say("there are no POIs to save yet.", "warn"); return false; }
-  download({type: POIS, format: FORMAT, widthKm: get("mapWidthKm"), places, categories, noCategories, ownPlaces: own, edits: c.edits ?? {}, districts, districtPaths, ...(nl ? {transit} : {}), ...(hasLevels(cleanLevels(get("travel"))) ? {travel: cleanLevels(get("travel"))} : {}), journals: get("journals") ?? {}, scenes: get("scenes") ?? {}}, `nc-navigator_POIs_${stamp()}.json`);
-  say(`POI file created: ${n} places, ${nd} districts${nl ? ` and ${nl} transit lines` : ""}.`);
+  const data = cleanData(get("data")), {places, categories, noCategories} = data, {districts, districtPaths} = districtsOf(data), c = get("custom") ?? {}, own = c.places ?? [], transit = cleanTransit(get("transit")), nl = transit.lines.length, areas = cleanAreas(get("areas"));
+  const n = own.length + places.length, nd = zoneCount(districts);
+  if (!n && !nl && !areas.length && !textCount(districts)) { say("there are no POIs to save yet.", "warn"); return false; }
+  download({type: POIS, format: FORMAT, widthKm: get("mapWidthKm"), places, categories, noCategories, ownPlaces: own, edits: c.edits ?? {}, districts, districtPaths, ...(nl ? {transit} : {}), ...(areas.length ? {areas: {list: areas}} : {}), ...(cleanTagDefs(get("tagStyles")).size ? {tagStyles: tagDefList(cleanTagDefs(get("tagStyles")))} : {}), ...(hasLevels(cleanLevels(get("travel"))) ? {travel: cleanLevels(get("travel"))} : {}), journals: get("journals") ?? {}, scenes: get("scenes") ?? {}}, `nc-navigator_POIs_${stamp()}.json`);
+  say(`POI file created: ${n} places, ${nd} districts${nl ? ` and ${nl} transit lines` : ""}${areaText(areas.length)}.`);
   return true;
 }
 export async function loadPois(file = null) {
@@ -144,8 +170,8 @@ export async function loadPois(file = null) {
   file ??= await choose(); if (!file) return;
   const d = await read(file, POIS); if (!d) return;
   let own = cleanOwn(d.ownPlaces), edits = cleanEdits(d.edits);
-  const data = cleanData(d), transit = cleanTransit(d.transit), nl = transit.lines.length, journals = cleanLinks(d.journals), scenes = cleanLinks(d.scenes);
-  const num = x => Object.keys(x).length, count = data.places.length + own.length, nd = num(data.districts);
+  const data = cleanData(d), transit = cleanTransit(d.transit), nl = transit.lines.length, journals = cleanLinks(d.journals), scenes = cleanLinks(d.scenes), areas = cleanAreas(d.areas), na = areas.length;
+  const count = data.places.length + own.length, nd = zoneCount(data.districts);
   const travel = cleanLevels(d.travel), withLevels = hasLevels(travel);
   const takeLevels = async () => {   // what the file does not contain stays
     const t = cleanLevels(get("travel"));
@@ -153,14 +179,14 @@ export async function loadPois(file = null) {
       // a district whose level comes from the file takes "hardened" from there too (older files do not know it)
       hardened: d.travel?.hardened ? {...Object.fromEntries(Object.entries(t.hardened).filter(([k]) => !travel.levels[k])), ...travel.hardened} : t.hardened});
   };
-  if (!count && !nd && !nl && withLevels) { await takeLevels(); return say("security levels of the districts loaded."); }
-  if (!count && !nd && !nl) return say("the file contains no usable places, districts or transit lines.", "error");
+  if (!count && !nd && !nl && !na && withLevels) { await takeLevels(); return say("security levels of the districts loaded."); }
+  if (!count && !nd && !nl && !na) return say("the file contains no usable places, districts or transit lines.", "error");
   const now = () => ({data: cleanData(get("data")), custom: get("custom") ?? {}, journals: get("journals") ?? {}, scenes: get("scenes") ?? {}});
   let old = now();
   const had = old.data.places.length + (old.custom.places?.length ?? 0), hadD = textCount(old.data.districts);
   const how = !had ? "add" : await ask("Load POIs",
-    `<p>The file contains <b>${count} places</b>, <b>${nd} districts</b>${nl ? ` and <b>${nl} transit lines</b>` : ""}. Your map already has ${had} places and ${hadD} districts with texts.</p>
-     <p><b>Add</b> keeps what you have – what is in both is taken from the file. <b>Replace</b> removes your places and district texts${nl ? " and your transit lines" : ""} first.</p>`,
+    `<p>The file contains <b>${count} places</b>, <b>${nd} districts</b>${nl ? ` and <b>${nl} transit lines</b>` : ""}${areaText(na)}. Your map already has ${had} places and ${hadD} districts with texts.</p>
+     <p><b>Add</b> keeps what you have – what is in both is taken from the file. <b>Replace</b> removes your places and district texts${nl ? " and your transit lines" : ""}${na ? " and your territories" : ""} first.</p>`,
     {add: ["fa-plus", "Add"], replace: ["fa-rotate", "Replace"], cancel: ["fa-times", "Cancel"]});
   if (how !== "add" && how !== "replace") return;
   old = now();   // it may have changed while the question was open
@@ -174,15 +200,18 @@ export async function loadPois(file = null) {
     await set("transit", m.transit);
   }
   await set("custom", !add ? {places: own, edits} : {places: join(old.custom.places ?? [], own, "id"), edits: {...oldEdits, ...edits}});
-  await set("journals", {...(add ? old.journals : linksOf(old.journals, "line")), ...journals.out});
-  await set("scenes", {...(add ? old.scenes : linksOf(old.scenes, "line")), ...scenes.out});
+  await set("journals", {...(add ? old.journals : {...linksOf(old.journals, "line"), ...(na ? {} : linksOf(old.journals, "area"))}), ...journals.out});
+  await set("scenes", {...(add ? old.scenes : {...linksOf(old.scenes, "line"), ...(na ? {} : linksOf(old.scenes, "area"))}), ...scenes.out});
+  const colors = cleanTagDefs(d.tagStyles);
+  if (colors.size) await set("tagStyles", tagDefList(add ? new Map([...cleanTagDefs(get("tagStyles")), ...colors]) : colors));
+  if (na) await set("areas", {list: add ? join(cleanAreas(get("areas")), areas, "id") : areas});   // a file without territories leaves yours alone
   const categories = {...(had ? categoriesOf(old.data) : old.data.categories), ...categoriesOf(data)};
   await set("data", !add ? data : {places: join(old.data.places, data.places, "code"), categories, noCategories: !Object.keys(categories).length,
     districts: mergeDistricts(old.data.districts, data.districts), districtPaths: {...old.data.districtPaths, ...data.districtPaths}});
   const km = Number(d.widthKm); if ((!had || !add) && km >= 2 && km <= 60) await set("mapWidthKm", km);
   if (withLevels) await takeLevels();
   const lost = journals.lost + scenes.lost;
-  say(`${count} places, ${nd} districts${nl ? ` and ${nl} transit lines` : ""} loaded.`);
+  say(`${count} places, ${nd} districts${nl ? ` and ${nl} transit lines` : ""}${areaText(na)} loaded.`);
   if (lost) say(`${lost} journal / battlemap links were left out – they do not exist in this world.`, "warn");
 }
 /** delete one place for good – an own one or a numbered one from a POI file – with its edits and links */
@@ -192,6 +221,17 @@ export async function deletePoi(x) {
   for (const k of ["journals", "scenes"]) { const links = {...get(k)}; if (key in links) { delete links[key]; await set(k, links); } }
   if (x.builtin) { const d = cleanData(get("data")); await set("data", {...d, places: d.places.filter(p => p.code !== x.code)}); delete edits[x.code]; }
   await set("custom", {places: (c.places ?? []).filter(p => x.builtin || p.id !== x.id), edits});
+}
+/** GM: add or change a territory */
+export async function saveArea(area) {
+  if (!game.user.isGM) return;
+  const all = cleanAreas(get("areas")), old = all.find(a => a.id === area.id), next = {...old, ...area};
+  await set("areas", {list: cleanAreas({list: old ? all.map(a => a === old ? next : a) : [...all, next]})});
+}
+export async function deleteArea(id) {
+  if (!game.user.isGM) return;
+  for (const k of ["journals", "scenes"]) { const links = {...get(k)}; if (`area:${id}` in links) { delete links[`area:${id}`]; await set(k, links); } }
+  await set("areas", {list: cleanAreas(get("areas")).filter(a => a.id !== id)});
 }
 /** change the categories: fn gets the current ones and returns the new ones */
 export async function changeCategories(fn) {
@@ -236,11 +276,11 @@ export async function removePois() {
   if (!n && !nd) return say("there are no POIs to delete.", "warn");
   const what = n ? `all ${n} places` : `the texts of ${nd} districts`;
   if (!await danger({title: "Delete all POIs", form, saves: ["backup", "pois"], head: `You are about to delete ${what}`, text: "This cannot be undone!<br>Only a saved POI file or Backup brings them back.",
-    more: `<p>${n ? "The places go with their texts, GM notes and links. " : ""}Map, zones, categories and transit lines stay.</p>${nd ? `<p><label class="nca-check"><input type="checkbox"${n ? "" : " checked"}> Also delete names, texts and links of the ${nd} districts</label></p>` : ""}`,
+    more: `<p>${n ? "The places go with their texts, GM notes and links. " : ""}Map, zones, territories, categories and transit lines stay.</p>${nd ? `<p><label class="nca-check"><input type="checkbox"${n ? "" : " checked"}> Also delete names, texts and links of the ${nd} districts</label></p>` : ""}`,
     go: "Yes, DELETE", sure: `Really delete ${what}?`, yes: "Yes, delete"})) return;
   d = cleanData(get("data"));
   const all = form.checked;
-  for (const k of ["journals", "scenes"]) await set(k, {...linksOf(get(k), "line"), ...(all ? {} : linksOf(get(k), "district"))});
+  for (const k of ["journals", "scenes"]) await set(k, {...linksOf(get(k), "line"), ...linksOf(get(k), "area"), ...(all ? {} : linksOf(get(k), "district"))});
   await set("custom", {places: [], edits: {}});
   await set("data", {...d, places: [], districts: all ? Object.fromEntries(Object.entries(d.districts).map(([k, x]) => [k, {...x, ...NO_TEXTS}])) : d.districts});
   say(`${n} places${all ? ` and the texts of ${nd} districts` : ""} deleted.`);
@@ -347,7 +387,7 @@ async function loadMapFile(file) {
 
 // ------------------------------------------------------------------ backup: everything of this world in one file
 const LIMITS = {mapWidthKm: [2, 60], railKmh: [10, 400], railStop: [0, 10], railChange: [0, 30], blinkDelay: [0, 2]};   // the numbers among the world settings
-const STATE = ["transit", "custom", "journals", "scenes", "travel", "data", ...Object.keys(LIMITS), "streetMask", "mapImage"];   // in this order: the map comes last
+const STATE = ["transit", "tagReset", "tagStyles", "custom", "areas", "journals", "scenes", "travel", "data", ...Object.keys(LIMITS), "streetMask", "mapImage"];   // in this order: the map comes last
 const base64 = blob => new Promise((resolve, reject) => {
   const r = new FileReader(); r.onload = () => resolve(String(r.result).split(",")[1] ?? ""); r.onerror = () => reject(r.error); r.readAsDataURL(blob);
 });
@@ -360,23 +400,23 @@ async function pack(path) {
     return {path, ext: e, data: await base64(blob)};
   } catch (e) { console.warn(MOD, path, e); return {path}; }
 }
-/** the images of the places: own icons and pictures */
-const placeImages = c => [...new Set([...(c.places ?? []), ...Object.values(c.edits ?? {})].flatMap(x => [x.img, x.pic]).filter(Boolean))];
+/** the images of the places and territories: own icons, pictures and logos */
+const placeImages = (c, areas) => [...new Set([...(c.places ?? []), ...Object.values(c.edits ?? {}), ...areas].flatMap(x => [x.img, x.pic]).filter(Boolean))];
 /** is there anything a backup could keep, or loading one could overwrite? */
 const inUse = () => {
   const d = cleanData(get("data")), c = get("custom") ?? {};
-  return !!(d.places.length || c.places?.length || Object.keys(d.districts).length || cleanTransit(get("transit")).lines.length || hasLevels(cleanLevels(get("travel"))) || Object.values(IMAGES).some(current));
+  return !!(d.places.length || c.places?.length || Object.keys(d.districts).length || cleanTransit(get("transit")).lines.length || cleanAreas(get("areas")).length || cleanTagDefs(get("tagStyles")).size || hasLevels(cleanLevels(get("travel"))) || Object.values(IMAGES).some(current));
 };
 export async function saveBackup() {
   if (!game.user.isGM) return false;
   if (!inUse()) { say("there is nothing to back up yet.", "warn"); return false; }
   try {
     say("creating the backup …");
-    const data = cleanData(get("data")), custom = {places: get("custom")?.places ?? [], edits: get("custom")?.edits ?? {}}, images = {}, files = [];
+    const data = cleanData(get("data")), custom = {places: get("custom")?.places ?? [], edits: get("custom")?.edits ?? {}}, areas = cleanAreas(get("areas")), images = {}, files = [];
     for (const [k, t] of Object.entries(IMAGES)) if (current(t)) images[k] = await pack(current(t));
-    for (const path of placeImages(custom)) files.push(await pack(path));
-    const text = JSON.stringify({type: BACKUP, format: FORMAT, date: stamp(), data, custom, transit: cleanTransit(get("transit")), travel: cleanLevels(get("travel")), journals: get("journals") ?? {}, scenes: get("scenes") ?? {},
-      settings: Object.fromEntries(Object.keys(LIMITS).map(k => [k, get(k)])), images, files});
+    for (const path of placeImages(custom, areas)) files.push(await pack(path));
+    const text = JSON.stringify({type: BACKUP, format: FORMAT, date: stamp(), data, custom, areas: {list: areas}, tagStyles: tagDefList(cleanTagDefs(get("tagStyles"))), transit: cleanTransit(get("transit")), travel: cleanLevels(get("travel")), journals: get("journals") ?? {}, scenes: get("scenes") ?? {},
+      settings: {...Object.fromEntries(Object.keys(LIMITS).map(k => [k, get(k)])), tagReset: get("tagReset")}, images, files});
     foundry.utils.saveDataToFile(text, "application/json", `nc-navigator_Backup_${stamp()}.json`);
     say(`backup file created (${(text.length / 1e6).toFixed(1)} MB). It contains your map images and all texts with GM notes – only share what you may.`);
     const lost = [...Object.values(images), ...files].filter(x => !x.data).map(x => x.path);
@@ -401,10 +441,10 @@ export async function loadBackup(file = null) {
   file ??= await choose(); if (!file) return;
   const d = await read(file, BACKUP); if (!d) return;
   if (!isObj(d.data) || !isObj(d.custom)) return say(`"${file.name}" is damaged.`, "error");
-  const data = cleanData(d.data), custom = {places: cleanOwn(d.custom.places), edits: cleanEdits(d.custom.edits)}, transit = cleanTransit(d.transit), journals = cleanLinks(d.journals), scenes = cleanLinks(d.scenes);
+  const data = cleanData(d.data), custom = {places: cleanOwn(d.custom.places), edits: cleanEdits(d.custom.edits)}, transit = cleanTransit(d.transit), journals = cleanLinks(d.journals), scenes = cleanLinks(d.scenes), areas = cleanAreas(d.areas);
   const files = list(d.files, x => imagePath(x.path) ? x : null), nl = transit.lines.length, np = data.places.length + custom.places.length, nd = textCount(data.districts), used = inUse();
   const has = k => d.images?.[k]?.data || d.images?.[k]?.path, date = /^\d{4}-\d\d-\d\d$/.test(d.date) ? d.date : "";
-  const content = `<p>${date ? `Backup of <b>${date}</b>: ` : "This backup contains "}<b>${np} places</b>, <b>${nd} districts</b> with texts, <b>${nl} transit lines</b>, ${has("map") ? "map image" : "<b>no</b> map image"}, ${has("street") ? "street map" : "<b>no</b> street map"} and the settings of the world.</p>`;
+  const content = `<p>${date ? `Backup of <b>${date}</b>: ` : "This backup contains "}<b>${np} places</b>, <b>${nd} districts</b> with texts, <b>${nl} transit lines</b>${areaText(areas.length)}, ${has("map") ? "map image" : "<b>no</b> map image"}, ${has("street") ? "street map" : "<b>no</b> street map"} and the settings of the world.</p>`;
   if (!used) { if (await ask("Load Backup", content, {load: ["fa-upload", "Load"], cancel: ["fa-times", "Cancel"]}) !== "load") return; }
   else if (!await danger({title: "Load Backup", saves: ["backup"], more: content, head: "You are about to replace everything on your NC Navigator Map", text: "This cannot be undone!<br>Only a Backup brings the present state back.",
     go: "Yes, REPLACE", sure: "Really replace everything on your NC Navigator Map?", yes: "Yes, replace"})) return;
@@ -415,12 +455,13 @@ export async function loadBackup(file = null) {
     for (const [k, t] of Object.entries(IMAGES)) maps[t.key] = await unpackTo(d.images?.[k], t.kind);
     for (const x of files) moved.set(imagePath(x.path), await unpackTo(x, "place"));
     const to = x => ({...x, ...(x.img ? {img: moved.get(x.img) ?? x.img} : {}), ...(x.pic ? {pic: moved.get(x.pic) ?? x.pic} : {})});
-    const fresh = {data, transit, travel: cleanLevels(d.travel), journals: journals.out, scenes: scenes.out, ...maps,
+    const fresh = {data, transit, travel: cleanLevels(d.travel), journals: journals.out, scenes: scenes.out, ...maps, areas: {list: areas.map(to)}, tagStyles: tagDefList(cleanTagDefs(d.tagStyles)),
       custom: {places: custom.places.map(to), edits: Object.fromEntries(Object.entries(custom.edits).map(([k, x]) => [k, to(x)]))}};
+    if (/^(#[0-9a-f]{6})?$/i.test(d.settings?.tagReset ?? "-")) fresh.tagReset = d.settings.tagReset;
     for (const [k, [lo, hi]] of Object.entries(LIMITS)) { const v = d.settings?.[k]; if (typeof v === "number" && v >= lo && v <= hi) fresh[k] = v; }
     old = Object.fromEntries(STATE.map(k => [k, foundry.utils.deepClone(get(k))]));
     for (const k of STATE) if (k in fresh) await set(k, fresh[k]);
-    say(`backup loaded: ${np} places, ${nd} districts with texts, ${nl} transit lines.`);
+    say(`backup loaded: ${np} places, ${nd} districts with texts, ${nl} transit lines${areaText(areas.length)}.`);
     const lost = journals.lost + scenes.lost;
     if (lost) say(`${lost} journal / battlemap links were left out – they do not exist in this world.`, "warn");
   } catch (e) {

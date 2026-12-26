@@ -15,7 +15,7 @@ export const CATEGORIES = {
   landmark: {label: "Landmarks & Public", icon: "landmark"},
   ncart: {label: "NCART Stations", icon: "train-subway"},
 };
-/** district zones: letter → colour and centre (0–1). Names and texts come from the GM. */
+/** districts: letter → colour and centre of the zone (0–1). Names and texts come from the GM, except for the two outside of the city. */
 export const DISTRICTS = {
   A: {color: "#e6194b", label: [0.3764, 0.4224]},
   B: {color: "#3cb44b", label: [0.5545, 0.4196]},
@@ -42,6 +42,9 @@ export const DISTRICTS = {
   W: {color: "#e0703c", label: [0.3473, 0.6722]},
   X: {color: "#5dade2", label: [0.4927, 0.7051]},
   MR: {color: "#9fd3ff", label: [0.2035, 0.386]},
+  // around the city: no zone on the map, only to choose for a place
+  OS: {color: "#9aa7b0", name: "Outskirts", outside: true},
+  BL: {color: "#d9a066", name: "Badlands", outside: true},
 };
 /** their areas as SVG paths; the map is 4000 units wide */
 export const DISTRICT_PATHS = {

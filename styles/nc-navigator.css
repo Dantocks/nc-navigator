@@ -75,7 +75,7 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-stage.is-warm .nca-transit g[data-line]:not(.is-shown, .is-hover) { opacity: .004; transition: none; filter: brightness(1.2) drop-shadow(0 0 calc(4px * var(--inv)) var(--tc)); }
 .nca-stage.is-warm .nca-districts:not(.show-all) path:not(.is-on, .is-hover, .is-marked, .is-blink) { fill-opacity: .004; stroke-opacity: .004; }
 /* stations: places on a line, small dots in its colours, only visible together with it */
-.nca-stop { position: absolute; width: 14px; height: 14px; box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; background: var(--tc); box-shadow: 0 0 0 2px #000; cursor: pointer; z-index: 1; transform: translate(-50%, -50%) scale(var(--dot)); }
+.nca-stop { position: absolute; width: 14px; height: 14px; box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; background: var(--tc); box-shadow: 0 0 0 2px #000; cursor: pointer; z-index: 1; transform: translate(-50%, -50%) scale(calc(var(--dot) * var(--ps, 1))); }
 .nca-stop.is-off:not(.is-on, .is-sel, .is-marked, .is-blink) { display: none; }
 .nca-stage.is-warm .nca-stop.is-off:not(.is-on, .is-sel, .is-marked, .is-blink) { display: block; opacity: .004; pointer-events: none; }
 .nca-stop:hover { box-shadow: 0 0 0 2px #000, 0 0 10px 4px #fff; }
@@ -115,9 +115,11 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-hit.is-hidden { background: repeating-linear-gradient(45deg, rgba(0,0,0,.55) 0 4px, rgba(255,255,255,.18) 4px 8px); }
 
 /* own places, markers: keep their size on screen */
-.nca-pin { position: absolute; display: flex; line-height: 1; transform: translate(-50%, -50%) scale(var(--ico)); transform-origin: 50% 50%; }
-.nca-pin.is-tip { transform: translate(-50%, -100%) scale(var(--ico)); transform-origin: 50% 100%; }   /* the tip is on the point */
-.nca-pmark.is-under { margin-top: calc(16px * var(--ico)); }
+.nca-pin { position: absolute; display: flex; line-height: 1; transform: translate(-50%, -50%) scale(calc(var(--ico) * var(--ps, 1))); transform-origin: 50% 50%; }
+.nca-pin.is-tip { transform: translate(-50%, -100%) scale(calc(var(--ico) * var(--ps, 1))); transform-origin: 50% 100%; }   /* the tip is on the point */
+.nca-pmark.is-under { margin-top: calc(16px * var(--ico) * var(--ps, 1)); }
+.nca-pmark.has-name { padding-top: 19px; }
+.nca-pmark.is-text { margin-top: calc(11px * var(--lab) * var(--ps, 1)); }
 .nca-marker { position: absolute; transform: translate(-50%, -50%) scale(var(--ico)); transform-origin: 50% 50%; }
 .nca-pin { font-size: 30px; color: var(--c); cursor: pointer; filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 3px #000); }
 /* own images as symbols */
@@ -445,3 +447,109 @@ section[data-category="nc-navigator"]:has(> .nca-set-group) { gap: 8px; }
 .nca-danger-dialog :is([data-button=ok], [data-button=yes]) { color: #ffe3e4 !important; background: #7d1f27 !important; border-color: #ff4d57 !important; }
 .nca-danger-dialog [data-button=yes]:disabled { opacity: .4; cursor: not-allowed; pointer-events: none; }
 .nca-danger-dialog :is([data-button=ok], [data-button=yes]):hover { background: #a02731 !important; }
+/* v0.9.0: places that are always on top, names on the map, places without an icon */
+.nca-layer > :is(.nca-pin, .nca-stop, .nca-hit, .nca-plabel, .nca-text).is-top { z-index: 2; }
+.nca-layer > .nca-marker { z-index: 3; }
+.nca-plabel { position: absolute; padding: 1px 6px; font-size: 12px; font-weight: bold; line-height: 1.3; white-space: nowrap; color: #fff; background: rgba(0, 0, 0, .72); border-radius: 3px; cursor: pointer;
+  transform: translate(-50%, 0) scale(var(--lab)); transform-origin: 50% 0; margin-top: calc(17px * var(--ico) * var(--ps, 1)); }
+.nca-plabel.is-tip, .nca-plabel.is-num { margin-top: calc(2px * var(--lab)); }
+.nca-plabel.is-stop { margin-top: calc(11px * var(--dot) * var(--ps, 1)); }
+.nca-plabel.is-off:not(.is-on, .is-sel, .is-marked, .is-blink) { display: none; }
+.nca-text { position: absolute; font-size: 20px; font-weight: bold; line-height: 1.1; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; color: var(--c); cursor: pointer;
+  text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 6px #000; transform: translate(-50%, -50%) scale(calc(var(--lab) * var(--ps, 1))); }
+:is(.nca-plabel, .nca-text):hover { color: #fff; text-shadow: 0 0 6px #fff, 0 0 3px #000; }
+.nca-text.is-sel { text-shadow: 0 0 8px #00f0ff, 0 0 3px #000; }
+.nca-text.is-marked { text-shadow: 0 0 8px var(--mc), 0 0 4px var(--mc), 0 0 3px #000; }
+.nca-plabel.is-sel { box-shadow: 0 0 0 1px #00f0ff; }
+:is(.nca-plabel, .nca-text).is-dim { opacity: .35; }
+:is(.nca-plabel, .nca-text).is-hidden { opacity: .55; }
+:is(.nca-plabel, .nca-text).is-blink { animation: nca-blink .6s ease-in-out infinite; z-index: 3; }
+/* territories: below districts, lines and places; the mouse goes through them */
+.nca-areas { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.nca-area { position: absolute; display: none; place-items: center; transform: translate(-50%, -50%); }
+.nca-areas.is-shown .nca-area, .nca-area:is(.is-on, .is-blink) { display: grid; }
+.nca-area > :is(u, img) { grid-area: 1 / 1; opacity: min(1, calc(var(--ao) * var(--af, 1))); }
+.nca-area:is(.is-on, .is-blink) > :is(u, img) { opacity: max(.35, min(1, calc(var(--ao) * var(--af, 1)))); }
+.nca-area u { width: 100%; height: 100%; box-sizing: border-box; border: calc(2px * var(--inv)) solid var(--ac); border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--ac) 70%, transparent), color-mix(in srgb, var(--ac) 45%, transparent)); }
+.nca-area.is-hidden u { border-style: dashed; }
+.nca-area.is-on u { border-width: calc(4px * var(--inv)); }
+.nca-area img { width: 100%; height: 100%; min-width: 0; min-height: 0; border: none; object-fit: contain; }
+.nca-area.has-zone img { width: 64%; height: 64%; }
+.nca-area b { position: absolute; left: 50%; top: 100%; padding: 1px 6px; font-size: 12px; white-space: nowrap; color: #fff; background: rgba(0, 0, 0, .72); border-bottom: 2px solid var(--ac); border-radius: 3px; transform: translate(-50%, -50%) scale(var(--lab)); }
+.nca-area.is-blink { animation: nca-blink .6s ease-in-out infinite; }
+/* favourites and tags */
+.nca-star { flex: 0 0 16px; font-size: 11px; text-align: center; color: var(--n-muted); opacity: .35; }
+.nca-row:hover .nca-star, .nca-star.is-fav { opacity: 1; }
+.nca-star:hover, .nca .is-fav { color: var(--n-gold); }
+.nca.is-collapsed .nca-star { display: none; }
+.nca-chip.has-color, .nca-chip.has-color:hover { color: var(--tagt) !important; background: var(--tag) !important; border-color: var(--tag) !important; }
+.nca-chip.has-color :is(i, b) { color: inherit !important; }
+.nca-chip.has-color:hover { filter: brightness(1.12); }
+.nca-colrow > .nca-tag { flex: 0 1 auto; width: 130px; min-width: 0; height: 24px; margin: 0; padding: 0 8px; border-radius: 5px; font-size: 12px; font-weight: bold; text-overflow: ellipsis; cursor: text; }
+.nca-colrow > .nca-tag:focus { outline: 2px solid var(--n-accent); outline-offset: 1px; }
+.nca-colrow > small { flex: 1 1 0; min-width: 0; color: var(--n-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nca-tagrows { flex: none; padding-bottom: 6px; display: flex; flex-direction: column; gap: 3px; }
+.nca-newtag { flex: none; display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.nca-newtag input { flex: 1 1 auto; min-width: 0; }
+.nca-newtag button { flex: 0 0 auto; width: auto; height: 28px; min-height: 0; margin: 0; white-space: nowrap; }
+/* the tags in the dialog of a place: a field with a coloured list, below the chosen ones in columns */
+.nca-tagrow { display: flex; align-items: center; }
+.nca-tagbox { position: relative; flex: 1 1 auto; min-width: 0; }
+.nca-tagbox [data-newtag] { width: 100%; height: 30px; padding: 0 28px 0 8px; }
+.nca-tagedit .nca-tagbtn { flex: 0 0 20px; width: 20px; height: 22px; min-height: 0; margin: 0; padding: 0; line-height: 1; color: var(--n-muted) !important; background: none !important; border: none !important; box-shadow: none !important; cursor: pointer; }
+.nca-tagedit .nca-tagbtn:hover { color: var(--n-text) !important; }
+.nca-tagedit .nca-tagbtn i { margin: 0; font-size: 12px; }
+.nca-tagbox > .nca-tagbtn { position: absolute; top: 4px; right: 5px; }
+.nca-taglist { display: flex; flex-wrap: wrap; gap: 5px; }
+.nca-taglist:not(:empty) { margin-top: 8px; }
+.nca-tagedit .nca-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; margin: 0; border-radius: 5px; font-size: 12px; font-weight: bold; cursor: pointer; }
+.nca-taglist .nca-tag { padding-right: 3px; }
+.nca-tagedit .nca-tag:is([data-current], :focus-visible) { outline: 2px solid var(--n-accent); outline-offset: 1px; }
+.nca-tagname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nca-tagedit .nca-tagx { flex: 0 0 16px; width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; line-height: 1; color: inherit !important; background: none !important; border: none !important; box-shadow: none !important; opacity: .65; cursor: pointer; }
+.nca-tagedit .nca-tagx:hover { opacity: 1; }
+.nca-tagx i { margin: 0; font-size: 11px; }
+.nca-tagpanel { margin-top: 8px; padding: 8px; border: 1px solid var(--n-line); border-radius: 4px; }
+.nca-tagpanel[hidden] { display: none; }
+.nca-tagpanel [data-tagname] { flex: 1 1 0; min-width: 0; height: 28px; margin-right: 6px; }
+.nca-tagpanel input[type=color] { flex: 0 0 48px; width: 48px; height: 26px; }
+.nca-tagpick { position: relative; }
+.nca-tagmenu { position: absolute; z-index: 20; left: 0; right: 30px; top: calc(100% + 4px); max-height: 190px; overflow-y: auto; background: var(--n-input); border: 1px solid var(--n-accent); border-radius: 4px; }
+.nca-tagmenu[hidden] { display: none; }
+.nca-tagopt { padding: 4px 8px; cursor: pointer; }
+.nca-tagopt:is(:hover, .is-at) { background: var(--n-hover); }
+.nca-tagnone { padding: 6px 8px; font-size: 12px; color: var(--n-muted); }
+.nca-tagedit .notes { margin: 6px 0 0; }
+.nca-edit .nca-out { flex: 0 0 52px; text-align: right; font-size: 12px; }
+/* the large dialogs in sections: labels on the left, all fields between the same two edges */
+.nca-edit-dialog .window-content { display: flex; flex-direction: column; overflow: hidden; }
+.nca-edit-dialog .dialog-content { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.nca-edit-dialog .dialog-buttons { flex: 0 0 auto; margin-top: 8px; }
+.nca-sections { display: flex; flex-direction: column; gap: 8px; }
+.nca-sec { flex: none; border: 1px solid var(--n-line); border-radius: 5px; background: var(--n-card); }
+.nca-sec > summary { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; list-style: none; color: var(--n-gold); }
+.nca-sec > summary::-webkit-details-marker { display: none; }
+.nca-sec[open] > summary { border-bottom: 1px solid var(--n-line); }
+.nca-sec > summary i:first-child { width: 16px; text-align: center; }
+.nca-sec > summary small { flex: 1; min-width: 0; text-align: right; font-size: 11px; color: var(--n-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nca-sec-arrow { font-size: 10px; color: var(--n-muted); transition: transform .15s; }
+.nca-sec[open] .nca-sec-arrow { transform: rotate(180deg); }
+.nca-sec-body { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; }
+.nca-sec-body .notes { margin: 0; }
+.nca-sections .form-group { margin: 0; }
+.nca-sections .form-group:not(.stacked) { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 10px; align-items: center; }
+.nca-sections .form-group[hidden] { display: none; }
+.nca-sections .form-group.is-top { align-items: start; }
+.nca-sections .form-group > label { margin: 0; line-height: 1.4; }
+.nca-sections .form-group label small { color: var(--n-muted); }
+.nca-sections .form-group > :is(select, .form-fields) { width: 100%; min-width: 0; }
+.nca-sections .form-fields { display: flex; justify-content: flex-start; align-items: center; gap: 0; }
+.nca-sections .form-fields > :is(input[type=text]:not(.nca-hex), input[type=color], input[type=range]) { flex: 1 1 0; min-width: 0; }
+.nca-checks { display: flex; flex-direction: column; gap: 5px; }
+.nca-sections .nca-check-row { display: flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; }
+.nca-sections .nca-check-row input, .nca-sections .nca-catpick input { flex: 0 0 auto; margin: 0; }
+.nca-tagreset { flex: none; display: flex; align-items: center; gap: 8px; height: 30px; margin-bottom: 6px; }
+.nca-tagreset select { flex: 0 0 150px; width: 150px; height: 28px; }
+.nca-resetcolor { display: flex; align-items: center; }
+.nca-resetcolor[hidden] { display: none; }
+.nca-resetcolor input[type=color] { flex: 0 0 48px; width: 48px; height: 24px; padding: 0; border: none; background: none; }
