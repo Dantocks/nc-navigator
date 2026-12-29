@@ -81,7 +81,7 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-stop:hover { box-shadow: 0 0 0 2px #000, 0 0 10px 4px #fff; }
 .nca-stop.is-sel { box-shadow: 0 0 0 2px #000, 0 0 0 5px #00f0ff; z-index: 2; }
 .nca-stop.is-marked { box-shadow: 0 0 0 2px #000, 0 0 0 5px var(--mc); }
-.nca-stop.is-hidden { opacity: .55; }
+.nca-stop.is-hidden { opacity: var(--ho, .55); }
 .nca-stop.is-dim { opacity: .35; }
 .nca-stop.is-blink { box-shadow: 0 0 0 2px #000, 0 0 12px 6px var(--bc, #00f0ff); animation: nca-blink .6s ease-in-out infinite; z-index: 3; }
 .nca-transit g.is-marked { filter: drop-shadow(0 0 calc(3px * var(--inv)) #000) drop-shadow(0 0 calc(7px * var(--inv)) var(--mc)); }
@@ -139,7 +139,7 @@ html[data-pvt-base="pneuma-light"] :is(.nc-navigator, .nca, .nca-dialog, .nca-jo
 .nca-code .nca-ico { width: 20px; height: 20px; }
 .nca-pin.is-sel { filter: drop-shadow(0 0 6px #00f0ff) drop-shadow(0 0 2px #000); }
 .nca-pin.is-dim { opacity: .35; }
-.nca-pin.is-hidden { opacity: .55; }
+.nca-pin.is-hidden { opacity: var(--ho, .55); }
 .nca-marker { display: flex; flex-direction: column; align-items: center; pointer-events: auto; cursor: default; }
 .nca-marker span { margin-top: 2px; padding: 0 5px; font-size: 11px; font-weight: bold; white-space: nowrap; color: #fff; background: rgba(0,0,0,.75); border-radius: 3px; transform: scale(var(--up, 1)); transform-origin: 50% 0; }
 .nca-marker.is-party i { font-size: 26px; color: #00f0ff; padding: 6px; background: rgba(0,0,0,.75); border: 2px solid #00f0ff; border-radius: 50%; box-shadow: 0 0 12px #00f0ff; }
@@ -462,13 +462,16 @@ section[data-category="nc-navigator"]:has(> .nca-set-group) { gap: 8px; }
 .nca-text.is-marked { text-shadow: 0 0 8px var(--mc), 0 0 4px var(--mc), 0 0 3px #000; }
 .nca-plabel.is-sel { box-shadow: 0 0 0 1px #00f0ff; }
 :is(.nca-plabel, .nca-text).is-dim { opacity: .35; }
-:is(.nca-plabel, .nca-text).is-hidden { opacity: .55; }
+:is(.nca-plabel, .nca-text).is-hidden { opacity: var(--ho, .55); }
+/* hidden from players (--ho: setting of the GM) and filtered out as well: never stronger than the other filtered ones */
+:is(.nca-pin, .nca-stop, .nca-plabel).is-hidden.is-dim { opacity: min(.35, var(--ho, .55)); }
 :is(.nca-plabel, .nca-text).is-blink { animation: nca-blink .6s ease-in-out infinite; z-index: 3; }
 /* a place with an opacity of its own (--po); the name below it stays solid */
 .nca-pin > * { opacity: var(--po, 1); }
 .nca-text { opacity: var(--po, 1); }
 .nca-text.is-dim { opacity: calc(.35 * var(--po, 1)); }
-.nca-text.is-hidden { opacity: calc(.55 * var(--po, 1)); }
+.nca-text.is-hidden { opacity: calc(var(--ho, .55) * var(--po, 1)); }
+.nca-text.is-hidden.is-dim { opacity: calc(min(.35, var(--ho, .55)) * var(--po, 1)); }
 /* favourites and tags */
 .nca-star { flex: 0 0 16px; font-size: 11px; text-align: center; color: var(--n-muted); opacity: .35; }
 .nca-row:hover .nca-star, .nca-star.is-fav { opacity: 1; }

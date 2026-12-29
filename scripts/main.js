@@ -8,7 +8,7 @@ import {cleanTransit, loadTransit, saveTransit, changeLine, changeTimes, TIMES, 
 import {railRoute, clearRail, prepareLine} from "./rail.js";
 
 const MOD = "nc-navigator";
-const VERSION = "1.0.2";
+const VERSION = "1.0.3";
 // the map in map units: always 4000 wide, the height follows the proportions of the GM's image (see setMapSize)
 const IMG = {w: 4000, h: 3000};
 // numbered places, categories and the names of the districts come from a POI file or the GM (world setting "data")
@@ -2506,6 +2506,7 @@ function applyZones(root = NavigatorMap.instance?.el?.root) {
   root?.style.setProperty("--zf", pc("zoneStrength", 200));
   root?.style.setProperty("--hf", pc("hoverStrength", 300));
   root?.style.setProperty("--lo", pc("lineOpacity", 100));
+  root?.style.setProperty("--ho", pc("hiddenOpacity", 100));
 }
 /** GM: the colours of all districts in one list (module settings) */
 function editDistrictColors() {
@@ -2633,7 +2634,7 @@ function editLineTimes() {
  *  ".form-group": the section's title goes along in a hidden [data-searchable], and sections with hits open while searching. */
 const SETTING_GROUPS = [
   {id: "map", title: "Map", icon: "fa-map", about: "Map image, street map, scale", keys: ["mapImage", "streetMask", "mapWidthKm"]},
-  {id: "display", title: "Display", icon: "fa-palette", about: "Reset, zones, icons, colours", keys: ["keepShown", "zoneStrength", "hoverStrength", "iconSize", "defaultColors", "districtColors", "tagColors", "blinkDelay"]},
+  {id: "display", title: "Display", icon: "fa-palette", about: "Reset, zones, icons, colours", keys: ["keepShown", "zoneStrength", "hoverStrength", "iconSize", "hiddenOpacity", "defaultColors", "districtColors", "tagColors", "blinkDelay"]},
   {id: "lines", title: "Transit lines (NCART)", icon: "fa-train-subway", about: "Opacity, width, hit area", keys: ["lineOpacity", "lineWidth", "lineHit"]},
   {id: "trains", title: "Travel times", icon: "fa-clock", about: "Trains: speed, stops, changes", keys: ["railKmh", "railStop", "railChange", "lineTimes"]},
   {id: "files", title: "Files & Backup", icon: "fa-box-archive", about: "Save, load, back up, remove", keys: ["saveBackup", "savePois", "saveMap", "saveStreetMap", "saveTransit", "removeMap", "removePois"]},
@@ -2648,6 +2649,7 @@ function arrangeSettings(root) {
     const key = (c.getAttribute("name") ?? c.dataset.key).slice(prefix.length), row = c.closest(".form-group");
     if (row && !rows.has(key)) rows.set(key, row);
   }
+  if (!isGM()) { rows.get("hiddenOpacity")?.remove(); rows.delete("hiddenOpacity"); }   // players do not see hidden places at all
   if (!rows.size) return;
   for (const [a, b] of Object.entries(SETTING_PAIRS)) {
     const one = rows.get(a)?.querySelector("button[data-key]"), two = rows.get(b)?.querySelector("button[data-key]"); if (!one || !two) continue;
@@ -2785,6 +2787,10 @@ Hooks.once("init", () => {
     name: "Icon size", hint: "How large pins, stations and markers are on the map. Only for you.",
     scope: "client", config: true, type: String, default: "M", choices: {L: "L", M: "M (Default)", S: "S", XS: "XS", XXS: "XXS", XXXS: "XXXS (Tiny)"},
     onChange: () => { const app = NavigatorMap.instance; if (app?.el && app.view) app.applyView(); },
+  });
+  game.settings.register(MOD, "hiddenOpacity", {
+    name: "Hidden places opacity (%)", hint: "How strongly places that are hidden from players show on your map. 100 = like all others, lower = more see-through. Only for you, players never see these places.",
+    scope: "client", config: true, type: Number, default: 55, range: {min: 10, max: 100, step: 5}, onChange: () => applyZones(),
   });
   game.settings.register(MOD, "blinkDelay", {
     name: "Blink delay (s)", hint: "How long the mouse rests on something marked before it blinks for everybody. 0 = at once.",

@@ -1,4 +1,4 @@
-# NC Navigator 1.0.2
+# NC Navigator 1.0.3
 
 An interactive city map window for **Foundry VTT V13**, for use with Cyberpunk RED – on **a map image you bring yourself**. Made for the map of the free *Night City Atlas* DLC by R. Talsorian Games.
 
@@ -60,7 +60,7 @@ In Foundry: **Add-on Modules → Install Module**, paste this link into **Manife
 https://github.com/Dantocks/nc-navigator/releases/latest/download/module.json
 ```
 
-Or by hand: unzip `nc-navigator_v1.0.2.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
+Or by hand: unzip `nc-navigator_v1.0.3.zip` into Foundry's `Data/modules/` – it contains the folder `nc-navigator/`. Requires Foundry V13.
 
 ## Save and load
 For the GM under Module Settings → **Files & Backup**; the button **Files & Backup** at the bottom of the overview leads there.
@@ -125,6 +125,7 @@ The settings are grouped in five sections that open and close; each user's open 
 | | **District zone strength** | How strongly the district zones are filled, for every user on their own screen (0–200 %, 0 = only outlines). |
 | | **Hover strength** | How strongly a zone is filled (the outline stays) and a transit line glows under the mouse, for every user on their own screen (0–300 %). |
 | | **Icon size** | How large pins, stations and markers are on the map, from L to XXXS (default M), for every user on their own screen. |
+| | **Hidden places opacity** | GM: how strongly places that are hidden from players show on the GM's map (10–100 %, default 55, 100 = like all others). Numbered places are printed on the map image and keep their stripes. |
 | | **Blink delay** | How long the mouse has to rest before something blinks for everybody (0–2 s). |
 | | **Default colours** | Button: the colour of new places, of new tags and of everything else (transit lines, districts): a fixed one, a random one that differs from those in use, or for the last group the original one. The round arrow behind every colour in the module sets it as well. |
 | | **District colours** | Button: the colours of all districts in one list, with a button for all colours of the module. |
